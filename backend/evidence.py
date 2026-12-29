@@ -34,7 +34,7 @@ def timeline(period: str | None, quote: str, today: date) -> dict:
     end = years[-1] if years and re.search(r"(?:по |до |until |[-–—]\s*)\d{4}", raw, re.I) else None
     event = next(iter(re.findall(r"(?:основал[аи]?|избран|назначен|founded)[^.!?\n]{0,65}?\b((?:19|20)\d{2})\b", quote, re.I)), None)
     status = "unknown"
-    if (event and int(event) < today.year) or (end and end < today.year) or re.search(r"\b(?:бывший|ранее работал|former|покинул пост)\b", quote, re.I):
+    if (event and int(event) < today.year) or (end and end < today.year) or re.search(r"\b(?:бывший|ранее работал|former|покинул пост|ушёл с поста)\b", quote, re.I):
         status = "historical"
     elif (start and end and start <= today.year <= end) or re.search(r"по настоящее время|to present", raw, re.I):
         status = "current"

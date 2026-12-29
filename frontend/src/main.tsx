@@ -2,21 +2,6 @@
 import { createRoot } from "react-dom/client"
 import "./style.css"
 
-type Mention = { id: number, name: string, source: string, quote: string, reason: string, candidates: Person[] }
-const kinds = {
-  role: "Должность", ownership: "Владение", work: "Работа", education: "Образование",
-  event: "Событие", colleague: "Коллега", coowner: "Совладелец", partner: "Партнёр", manager: "Руководитель"
-}
-type Card = {
-  name: string
-  quote: string
-  publication: {id: string, title: string, url: string, source: string, published_at: string | null}
-  claims: Array<{
-    published_at: string | null, event_year: number | null, reliability: string, reasons: string[], actuality: string, document_id: string, url: string, id: number, kind: keyof typeof kinds, value: string,
-    company: string | null, period: string | null, quote: string
-  }>
-}
-
 function useApi<T>(path: string): { data?: T, error?: string } {
   const [response, setResponse] = useState<{path: string, data?: T, error?: string}>()
   useEffect(() => {
@@ -36,99 +21,151 @@ function useApi<T>(path: string): { data?: T, error?: string } {
   return response?.path === path ? response : {}
 }
 
-function Details({id}: {id: number}) {
-  const {data, error} = useApi<Card>("/mentions/" + id)
-  if (!data) return <p role="status">{error || "Загрузка цитат…"}</p>
-  const pub = data.publication
+type Person = {id:number, name:string, signs:string[], reason?:string}
+type Origin = {id:string, title:string, source:string, published_at:string|null, url:string}
+type Fact = {
+  kind:string, value:string, company:string|null, period:string|null, document_id:string,
+  url:string, source:string, published_at:string|null, reliability:string, reasons:string[],
+  actuality:string, quote:string, event_year:number|null, independent_sources:string[]
+}
+type Evidence = Origin & {document_id:string, quote:string, reason:string, confidence:string,
+  extraction?:{model:string}|null}
+type Profile = {name:string, mentions:Evidence[], facts:Fact[], relations:Fact[],
+  conflicts:{reason:string, versions:Fact[], potential?:boolean}[]}
+type Pending = {id:number, name:string, normalized_name?:string|null, quote:string, source:string, document_id:string,
+  reason:string, candidates:Person[]}
+type RecordCard = {name:string, normalized_name?:string, quote:string, publication:Origin, claims:Fact[]}
+type Corpus = {total:number, done:number, partial:number, failed:number}
+const labels:Record<string,string> = {
+  confirmed:"Подтверждено", probable:"Вероятно", unverified:"Не проверено", disputed:"Спорно",
+  current:"Актуально", historical:"История", unknown:"Актуальность неизвестна",
+  role:"Должность", ownership:"Доля", work:"Работа", education:"Образование", biography:"Биография",
+  event:"Событие", colleague:"Коллега", coowner:"Совладелец", partner:"Партнёр", manager:"Руководитель"
+}
+const dateOf = (iso:string|null) => iso ? iso.split("-").reverse().join(".") : "Без даты"
+
+function Source({doc}:{doc:Origin}) {
+  return <footer>
+    {/^https?:\/\//i.test(doc.url) ? <a href={doc.url} target="_blank" rel="noreferrer">{doc.title}</a> : doc.title}
+    <small>{doc.source} · {dateOf(doc.published_at)} · {doc.id}</small>
+  </footer>
+}
+
+function FactRow({fact,docs,open=false}:{fact:Fact,docs:Origin[],open?:boolean}) {
+  const doc = docs.find(d=>d.id===fact.document_id)
+  return <details className="fact" open={open}>
+    <summary>
+      <div><small>{labels[fact.kind]}{fact.company && " · " + fact.company}</small>
+        <strong>{fact.value}</strong>
+        {(fact.period || fact.event_year) && <small>{fact.period || "Год события · " + fact.event_year}</small>}
+      </div>
+      <span className={"rating " + fact.reliability}>{labels[fact.reliability]}</span>
+    </summary>
+    <div className="proof">
+      <p>{fact.reasons.join(". ")}</p>
+      <blockquote>{fact.quote}</blockquote>
+      {doc && <Source doc={doc}/>}
+    </div>
+  </details>
+}
+
+function ProfileView({id}:{id:number}) {
+  const {data, error} = useApi<Profile>("/persons/"+id)
+  const [tab,setTab] = useState("Сведения")
+  if (!data) return <p role="status">{error || "Загрузка карточки…"}</p>
+  const docs = data.mentions.map(m=>({...m,id:m.document_id}))
+  const groups = ["current","historical","unknown"]
+  const companies = Array.from(new Map(data.relations.map(c=>c.company).filter((c): c is string=>Boolean(c))
+    .map(c=>[c.toLocaleLowerCase("ru").replace(/[«»\"']/g, "").trim(),c])).values())
+  const bio = data.facts.filter(f=>f.kind==="biography" || f.kind==="education")
+  const professional = data.facts.filter(f=>!bio.includes(f))
   return <article>
-    <h2>{data.name}</h2>
-    <a href={pub.url} target="_blank" rel="noreferrer">{pub.title}</a>
-    <small>{pub.source} · {pub.published_at || "Дата неизвестна"} · {pub.id}</small>
-    <blockquote>{data.quote}</blockquote>
-    <h3>Утверждения публикации</h3>
-    {!data.claims.length && <p>Деловых сведений не найдено.</p>}
-    {data.claims.map(c => <section key={c.id}>
-      <strong>{kinds[c.kind]}</strong>
-      <div>{[c.value, c.company, c.period].filter(Boolean).join(" · ")}</div>
-      <Rating claim={c} /><details><summary>Цитата из {pub.id}</summary><blockquote>{c.quote}</blockquote></details>
+    <header><div className="avatar">{data.name.split(" ").slice(0,2).map(n=>n[0]).join("")}</div>
+      <div><h2>{data.name}</h2>
+        <small>{data.mentions.some(m=>m.confidence==="provisional") ? "Предварительная привязка" : "Несколько свидетельств"} · Упоминания: {docs.length}</small>
+      </div>
+    </header>
+    <div className="tabs">{["Сведения","Связи","Расхождения","Источники"].map((t,i)=>
+      <button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}
+        {i===2 && data.conflicts.length>0 && <b>{data.conflicts.length}</b>}</button>)}</div>
+    {tab==="Сведения" && <>
+      {bio.length>0 && <><h3>Биография и образование</h3>{bio.map((f,i)=><FactRow key={i} fact={f} docs={docs}/>)}</>}
+      {companies.length>0 && <><h3>Компании</h3><div className="companies">{companies.map(c=>
+        <button key={c} onClick={()=>setTab("Связи")}>{c}</button>)}</div></>}
+      {professional.length>0 && <h3>Профессиональная деятельность</h3>}
+      {groups.map(g=>{
+        const facts=professional.filter(f=>f.actuality===g)
+        return facts.length>0 && <section key={g}><h4>{labels[g]}</h4>
+          {facts.map((f,i)=><FactRow key={i} fact={f} docs={docs}/>)}</section>
+      })}
+      {!data.facts.length && <p>В привязанных публикациях нет проверенных утверждений.</p>}
+    </>}
+    {tab==="Связи" && <>
+      <h3>Организации и люди</h3>
+      {!data.relations.length && <p>Связи пока не подтверждены цитатами.</p>}
+      {data.relations.map((f,i)=><FactRow key={i} fact={f} docs={docs}/>)}
+    </>}
+    {tab==="Расхождения" && <>
+      {!data.conflicts.length && <p>В привязанных публикациях расхождений не найдено.</p>}
+      {data.conflicts.map((c,i)=><section key={i}><h3>{c.potential ? "Требует проверки" : "Противоречие"}</h3>
+        <p>{c.reason}</p><div className="versions">{c.versions.map((f,j)=>
+          <FactRow key={j} fact={f} docs={docs} open/>)}</div></section>)}
+    </>}
+    {tab==="Источники" && docs.map((d,i)=><section key={i}>
+      <Source doc={d}/><blockquote>{d.quote}</blockquote><small>Основание привязки · {d.reason}</small>
+      {d.extraction && <small>Извлечение · {d.extraction.model}</small>}
     </section>)}
   </article>
 }
 
-type Person = { id: number, name: string, signs: string[], reason?: string }
-type Profile = {
-  conflicts: Array<{reason: string, versions: Card["claims"]}>
-  name: string
-  mentions: Array<{ extraction?: {provider: string, model: string, prompt: string} | null, document_id: string, quote: string, reason: string, url: string, title: string }>
-  facts: Card["claims"]
-  relations: Card["claims"]
-}
-
-const labels: Record<string, string> = {
-  confirmed: "Подтверждено", probable: "Вероятно", unverified: "Без подтверждения",
-  disputed: "Оспаривается", historical: "В прошлом", current: "Действует", unknown: "Актуальность неизвестна"
-}
-
-function Rating({claim}: {claim: Card["claims"][number]}) {
-  return <details><summary>{labels[claim.reliability]} · {labels[claim.actuality]}</summary>
-    {claim.reasons.join(". ")}
-    <small>Публикация · {claim.published_at || "Дата неизвестна"}</small>
-    {claim.event_year && <small>Событие · {claim.event_year}</small>}
-    {claim.period && <small>Период · {claim.period}</small>}</details>
-}
-
-function ProfileView({id}: {id: number}) {
-  const {data, error} = useApi<Profile>("/persons/" + id)
-  if (!data) return <p>{error || "Загрузка…"}</p>
-  return <article><h2>{data.name}</h2>
-    {data.mentions.map((m, i) => <section key={i}>
-      <a href={m.url} target="_blank" rel="noreferrer">{m.document_id} · {m.title}</a>
-      <small>Основание привязки — {m.reason}</small>
-      {m.extraction && <small>{m.extraction.provider} · {m.extraction.model} · {m.extraction.prompt}</small>}
-      <blockquote>{m.quote}</blockquote>
-    </section>)}
-    {data.conflicts.map((pair, index) => <section key={index}>
-      <h3>{pair.reason}</h3>
-      {pair.versions.map((v,j) => <div key={j}><a href={v.url}>{v.document_id}</a> · {v.value}
-        <blockquote>{v.quote}</blockquote><Rating claim={v}/></div>)}
-    </section>)}
-    <h3>Сведения из публикаций</h3>
-    {data.facts.map((c,i) => <section key={i}>{kinds[c.kind]} · {c.value}
-      <Rating claim={c} /><details><summary>{c.document_id}</summary>{c.quote}</details></section>)}
-    <h3>Связи</h3>
-    {data.relations.map((c,i) => <section key={i}>
-      {[kinds[c.kind], c.company, c.value, c.period].filter(Boolean).join(" · ")}
-      <Rating claim={c} /><small><a href={c.url}>{c.document_id}</a></small><blockquote>{c.quote}</blockquote>
-    </section>)}
+function Unresolved({item}:{item:Pending}) {
+  const {data,error}=useApi<RecordCard>("/mentions/"+item.id)
+  if (!data) return <p role="status">{error || "Загрузка упоминания…"}</p>
+  return <article><h2>{item.name}</h2>
+    {data.normalized_name && <p>Форма в ответе модели · {data.normalized_name}</p>}
+    <p>{item.reason}</p><blockquote>{item.quote}</blockquote><Source doc={data.publication}/>
+    <h3>Возможные совпадения</h3>
+    {!item.candidates.length && <p>Подходящих карточек пока нет.</p>}
+    {item.candidates.map(c=><section key={c.id}><strong>{c.name}</strong>
+      <small>{c.signs.join(" · ")}</small>{c.reason}</section>)}
+    {data.claims.length>0 && <h3>Утверждения в публикации</h3>}
+    {data.claims.map((c,i)=><FactRow key={i} fact={c} docs={[data.publication]}/>)}
   </article>
 }
 
 function App() {
-  const [name, setName] = useState("")
-  const [selected, select] = useState<number>()
-  const [pending, setPending] = useState(false)
-  const path = pending ? "/mentions/unresolved" : "/persons"
-  const {data, error} = useApi<Array<Person & Mention>>(path + "?name=" + encodeURIComponent(name))
-  const current = data?.find(m => m.id === selected) || data?.[0]
+  const [name,setName]=useState("")
+  const [selected,select]=useState<number>()
+  const [pending,setPending]=useState(false)
+  const corpus=useApi<Corpus>("/corpus")
+  const query="?name="+encodeURIComponent(name.trim())
+  const people=useApi<Person[]>("/persons"+query)
+  const mentions=useApi<Pending[]>("/mentions/unresolved"+query)
+  const {data,error}=pending ? mentions : people
+  const current=data?.find(row=>row.id===selected) || data?.[0]
+  const stats=corpus.data
   return <main>
-    <header><h1>Люди в публикациях</h1>
-      <button aria-pressed={!pending} onClick={() => {setPending(false); select(undefined)}}>Люди</button>
-      <button aria-pressed={pending} onClick={() => {setPending(true); select(undefined)}}>Неопределённые упоминания</button>
-    </header>
-    <div className="reader">
-      <aside>
-        <input type="search" aria-label="Поиск по имени" placeholder="Имя или фамилия"
-          value={name} onChange={e => setName(e.target.value)} />
-        {!data && <p role="status">{error || "Загрузка…"}</p>}
-        {data?.length === 0 && <p>Совпадений нет</p>}
-        <nav>{data?.map(m => <button key={m.id} aria-pressed={current?.id === m.id}
-          onClick={() => select(m.id)}>{m.name}<small>{pending ? m.source : m.signs.join(" · ")}</small>
-          {pending && <span>{m.quote}</span>}</button>)}</nav>
-      </aside>
-      {current && (pending ? <div><p>{current.reason}</p>
-        {current.candidates.map(c => <p key={c.id}>{c.name} · {c.signs.join(", ")} · {c.reason}</p>)}
-        <Details id={current.id} /></div> : <ProfileView id={current.id} />)}
+    <div className="mast"><strong><i aria-hidden="true">¶</i> Указатель публикаций</strong>
+      <small>{stats ? `Публикаций: ${stats.total}  ·  Полностью: ${stats.done}  ·  Частично: ${stats.partial}  ·  Ошибок: ${stats.failed}` : corpus.error || "Загрузка корпуса…"}</small>
     </div>
+    <h1>Поиск людей</h1>
+    <div className="search"><span aria-hidden="true">⌕</span>
+      <input type="search" aria-label="Имя или фамилия" placeholder="Введите имя или фамилию" value={name}
+        onChange={e=>{setName(e.target.value);select(undefined)}}/></div>
+    <div className="switch">{["Люди","Неопределённые упоминания"].map((title,i)=>
+      <button key={title} aria-pressed={pending===Boolean(i)} onClick={()=>{setPending(Boolean(i));select(undefined)}}>
+        {title} <b>{(i?mentions:people).data?.length ?? "…"}</b></button>)}</div>
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">Идёт поиск…</p> :
+      !current ? <p role="status">{name ? "Совпадений нет. Попробуйте часть фамилии." : "Здесь пока нет записей."}</p> :
+      <div className="reader">
+        <nav aria-label="Результаты поиска">{data.map(row=><button key={row.id}
+          aria-pressed={current.id===row.id} onClick={()=>select(row.id)}>
+          <strong>{row.name}</strong>
+          {"signs" in row ? <span>{row.signs.slice(0,2).join(" · ")}</span> :
+            <><small>{row.document_id} · {row.source}</small><span>{row.quote}</span></>}
+        </button>)}</nav>
+        {"quote" in current ? <Unresolved item={current}/> : <ProfileView id={current.id} key={current.id}/>}
+      </div>}
   </main>
 }
 

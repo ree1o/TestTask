@@ -70,6 +70,17 @@ def employer(claim) -> str | None:
     return None
 
 
+def founder_company(m: Mention) -> str | None:
+    """Only use a literal, adjacent apposition. Founding conveys no equity."""
+    name = re.escape(m.name)
+    title = r"основатель(?: компании)?(?: и (?:действующий )?директор)?"
+    match = re.search(rf"(?:{name}, {title} «([^»]+)»|{title} «([^»]+)» {name}(?!\w))",
+                      m.quote, re.I)
+    if match and not re.search(r"\bне основатель", m.quote, re.I):
+        return match[1] or match[2]
+    return None
+
+
 def features(m: Mention) -> dict[str, set[str]]:
     data = {key: set() for key in ("отчество", "год", "город", "компания", "роль", "период", "контакт", "работа")}
     for token in tokens(m.name) if len(tokens(m.name)) >= 3 else ():
@@ -80,6 +91,11 @@ def features(m: Mention) -> dict[str, set[str]]:
         data["год"].update(re.findall(r"(?:родил[а-я]+ в |born in )(\d{4})\b", quote, re.I))
         data["год"].update(re.findall(r"\b(\d{4}) года рождения", quote))
         data["город"].update(map(latin, re.findall(r"(?:родил[а-я]+ в (?:\d{4} году в )?|born in )([А-ЯЁA-Z][а-яёa-z]+)", quote)))
+    founder = founder_company(m)
+    if founder:
+        data["компания"].add(organization(founder))
+        data["роль"].add("founder")
+        data["работа"].add("founder / " + organization(founder))
     for c in m.claims:
         company = employer(c)
         if company and c.kind in ("role", "work"):
