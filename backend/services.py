@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from .llm import ExtractionError, Provider, extract
 from .models import Claim, Document, Mention
+from .resolution import resolve
 from .schemas import Publication, Stats
 
 
@@ -58,4 +59,6 @@ def import_batch(db: Session, items: list, provider: Provider) -> Stats:
                 reason = str(exc)
             stats.failed += 1
             stats.errors.append({"index": index, "reason": reason})
+    if stats.processed or stats.partial:
+        resolve(db)
     return stats

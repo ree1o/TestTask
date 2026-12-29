@@ -1,0 +1,102 @@
+from fastapi.testclient import TestClient
+import pytest
+
+from backend.api import create_app
+from backend.db import database
+from backend.models import Claim, Document, Mention
+from backend.resolution import matches, resolve
+
+
+@pytest.mark.parametrize(("left", "right"), [
+    ("Тимур Ақжанов", "Akzhanov Timur"),
+    ("Сергею Иванову", "Иванов Сергею"),
+    ("Петров И. В.", "Иван Викторович Петров"),
+    ("Тимур Ахметов", "Ахметав Тимур"),
+    ("Алексей Иванович Петров", "Петрова Алексея Ивановича"),
+])
+def test_variants(left, right):
+    assert matches(left, right)
+
+
+@pytest.fixture
+def app(tmp_path):
+    factory = database(f"sqlite:///{tmp_path}/people.db")
+    with TestClient(create_app(factory)) as client:
+        yield client, factory
+
+
+def add(factory, key, name, role, company="Озеро", extra=""):
+    quote = f"{name} — {role} «{company}». {extra}"
+    raw = dict(id=key, text=quote, title=key, source="test", url="https://test.example")
+    with factory() as db:
+        doc = Document(id=key, original=raw, status="done")
+        claims = [Claim(kind="role", value=role, company=company, quote=quote)] if role else []
+        db.add(Mention(document=doc, name=name, quote=quote, claims=claims))
+        db.commit()
+        resolve(db)
+
+
+def test_namesakes_and_bridge(app):
+    client, factory = app
+    for key, middle in [("a", "Иванович"), ("b", "Сергеевич")]:
+        add(factory, key, f"Илья {middle} Петров", "директор", extra="1980 года рождения")
+    add(factory, "c", "Илья Петров", "директор", extra="1980 года рождения")
+    found = client.get("/persons?name=Petrov").json()
+    assert len(found) == 2
+    pending = client.get("/mentions/unresolved").json()
+    assert len(pending) == 1 and len(pending[0]["candidates"]) == 2
+    for person in found:
+        card = client.get(f"/persons/{person['id']}").json()
+        assert len(card["mentions"]) == 1
+        assert len(card["relations"]) == 1
+
+
+def test_incremental_and_reverse(app):
+    client, factory = app
+    add(factory, "a", "И. Петров", "инженер")
+    assert not client.get("/persons").json()
+    add(factory, "b", "Иван Иванович Петров", "инженер")
+    assert not client.get("/mentions/unresolved").json()
+    first = client.get("/persons").json()
+    assert len(first) == 1
+    add(factory, "c", "Иван Петров", "")
+    assert len(client.get("/mentions/unresolved").json()) == 1
+    assert client.get("/persons").json() == first
+
+
+def test_order_and_replay(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from backend import config
+
+    monkeypatch.setattr(config, "CACHE_ONLY", True)
+    monkeypatch.setattr(config, "KEY", "")
+    monkeypatch.setattr(config, "CACHE", Path("responses"))
+    monkeypatch.setattr(config, "MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setattr(config, "BASE_URL", "https://api.groq.com/openai/v1")
+    docs = json.loads(Path("documents.json").read_text(encoding="utf8"))
+    snapshots = []
+    for index, items in enumerate([docs, docs[::-1]]):
+        factory = database(f"sqlite:///{tmp_path}/order{index}.db")
+        with TestClient(create_app(factory)) as client:
+            def upload():
+                return client.post("/import", files={"file": json.dumps(items)}).json()
+
+            stats = upload()
+            assert stats["processed"] + stats["partial"] > 0
+            assert upload()["skipped"] == stats["processed"] + stats["partial"]
+            persons = client.get("/persons").json()
+            cards = [client.get(f"/persons/{person['id']}").json() for person in persons]
+            for card in cards:
+                for fact in card["facts"] + card["relations"]:
+                    assert fact["quote"] in next(r["text"] for r in docs if r["id"] == fact["document_id"])
+            snapshots.append(cards)
+    assert snapshots[0] == snapshots[1]
+
+
+def test_employer_year_alone(app):
+    client, factory = app
+    add(factory, "a", "Илья Петров", "юрист", extra="1980 года рождения")
+    add(factory, "b", "Илья Петров", "тренер", extra="1980 года рождения")
+    assert client.get("/persons").json() == []
+    assert len(client.get("/mentions/unresolved").json()) == 2

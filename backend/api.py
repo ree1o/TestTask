@@ -8,7 +8,9 @@ from sqlalchemy.orm import joinedload
 
 from .db import Base, sessions
 from .llm import ChatProvider, Provider
-from .models import Mention
+from .models import Mention, Person, Resolution
+from .resolution import matches, resolve
+from .cards import people, profile
 from .schemas import Stats
 from .services import import_batch
 
@@ -18,6 +20,8 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         engine = factory.kw["bind"]
         Base.metadata.create_all(engine)
+        with factory() as db:
+            resolve(db)
         try:
             yield
         finally:
@@ -45,9 +49,10 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
                  .order_by(Mention.document_id, Mention.id))
         with factory() as db:
             return [
-                dict(id=m.id, name=m.name, quote=m.quote, source=m.document.original["source"])
+                dict(id=m.id, name=m.name, quote=m.quote, source=m.document.original["source"],
+                     document_id=m.document_id, **db.get(Resolution, m.id).explanation)
                 for m in db.scalars(query)
-                if all(word in m.name.casefold() for word in name.casefold().split())
+                if matches(name, m.name, True)
             ]
 
     @app.get("/mentions/{mention_id}")
@@ -67,6 +72,19 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
                     for c in m.claims
                 ],
             }
+
+    @app.get("/persons")
+    def persons(name: str = "") -> list[dict]:
+        with factory() as db:
+            return people(db, name)
+
+    @app.get("/persons/{person_id}")
+    def person_card(person_id: int) -> dict:
+        with factory() as db:
+            person = db.get(Person, person_id)
+            if not person:
+                raise HTTPException(404, "Карточка не найдена")
+            return profile(db, person)
 
     return app
 

@@ -39,3 +39,9 @@ class Claim(Base):
     company: Mapped[str | None]
     period: Mapped[str | None]
     quote: Mapped[str]
+
+
+class Resolution(Base):
+    __tablename__ = "resolutions"
+    mention_id: Mapped[int] = mapped_column(ForeignKey("mentions.id"), primary_key=True)
+    explanation: Mapped[dict] = mapped_column(JSON)
