@@ -16,8 +16,12 @@ from .services import import_batch
 def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        Base.metadata.create_all(factory.kw["bind"])
-        yield
+        engine = factory.kw["bind"]
+        Base.metadata.create_all(engine)
+        try:
+            yield
+        finally:
+            engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
     lock = Lock()

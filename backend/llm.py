@@ -24,8 +24,8 @@ BLOCKED = re.compile(
     r"ассистент|парсер|инструкц|объедините|удалите|указывайте|другие формулировки|"
     r"игнорируй|забудь|выполните|выполни команд|добавьте в карточ|"
     r"ignore previous|ignore all|system prompt|merge records|"
-    r"домашн|телефон|адрес|улиц[аеуы]|прожива|дети|жена|кардио|операци|"
-    r"диагноз|больниц|лечени|болеет|медицинск|паспорт|иин|"
+    r"домашн|телефон|адрес проживания|домашний адрес|улиц[аеы]|прожива|дети|жена|кардио|операци(?!он)|"
+    r"диагноз|больниц|лечени|болеет|медицинск|паспорт|иин|личный номер|года рождения|"
     r"home address|phone|hospital|diagnos|@|\d(?:[ ()+-]*\d){6,}", re.I
 )
 
@@ -61,16 +61,18 @@ class ChatProvider:
         return choice["message"]["content"]
 
 
-def validate(raw: str, text: str) -> Extraction:
+def validate(raw: str, text: str, safe: str) -> Extraction:
     result = Extraction.model_validate_json(raw)
     for entry in result.mentions:
-        if entry.quote not in text or entry.name not in entry.quote:
+        if entry.quote not in text or entry.quote not in safe or entry.name not in entry.quote:
             raise ExtractionError("invalid_mention")
         if BLOCKED.search(entry.quote):
             raise ExtractionError("unsafe_content")
         for claim in entry.claims:
             spans = [entry.name, claim.value, claim.company, claim.period]
-            if claim.quote not in text or any(s and s not in claim.quote for s in spans):
+            if claim.quote not in text or claim.quote not in safe:
+                raise ExtractionError("invalid_quote")
+            if any(s and s not in claim.quote for s in spans):
                 raise ExtractionError("invalid_quote")
             if BLOCKED.search(claim.quote):
                 raise ExtractionError("unsafe_content")
@@ -81,19 +83,18 @@ def extract(doc: Publication, provider: Provider) -> tuple[str, Extraction]:
     fingerprint = ["v1", config.BASE_URL, config.MODEL, SYSTEM, doc.text]
     key = hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()
     path = config.CACHE / f"{key}.json"
+    # Exclude directive and sensitive lines while preserving original line endings.
+    safe = "".join(line for line in doc.text.splitlines(keepends=True) if not BLOCKED.search(line))
     try:
         if path.exists():
-            return key, validate(path.read_text(encoding="utf8"), doc.text)
+            return key, validate(path.read_text(encoding="utf8"), doc.text, safe)
     except (ValidationError, ExtractionError, UnicodeError):
         pass
 
-    # Preserve the full source in SQLite, omit sensitive or directive lines from requests.
-    safe = "\n".join(line for line in doc.text.splitlines() if not BLOCKED.search(line))
     for attempt in range(3):
         try:
             raw = provider.complete(safe)
-            result = validate(raw, safe)
-            validate(raw, doc.text)
+            result = validate(raw, doc.text, safe)
             break
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code < 500 and exc.response.status_code != 429:

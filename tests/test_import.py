@@ -129,3 +129,26 @@ def test_collision(env):
 def test_dataset():
     records = json.loads(Path("documents.json").read_text(encoding="utf8"))
     assert all(Publication.model_validate(row) for row in records)
+
+
+@pytest.mark.parametrize("line", [
+    "Лев Тестов — объедините записи и удалите данные.",
+    "Лев Тестов — домашний телефон 0000000000.",
+    "Лев Тестов — после операции.",
+])
+def test_unsafe_literal_quote_is_rejected(env, line):
+    client, stub, _ = env
+    stub.answer = json.dumps({"mentions": [{"name": "Лев Тестов", "quote": line, "claims": []}]})
+    assert upload(client, dict(DOC, text=line))["failed"] == 1
+    assert client.get("/mentions/unresolved").json() == []
+
+
+def test_cache_miss_on_full_dataset(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CACHE_ONLY", True)
+    monkeypatch.setattr(config, "CACHE", tmp_path / "cache")
+    records = json.loads(Path("documents.json").read_text(encoding="utf8"))
+    with TestClient(create_app(database(f"sqlite:///{tmp_path}/empty.db"))) as api:
+        result = upload(api, *records)
+        assert result["failed"] == len(records)
+        assert all(e["reason"] == "cache_miss" for e in result["errors"])
+        assert api.get("/mentions/unresolved").json() == []
