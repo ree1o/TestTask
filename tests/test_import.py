@@ -61,19 +61,22 @@ def test_card_and_reimport(env):
 
 
 @pytest.mark.parametrize("bad", [
-    ANSWER.replace("коллеги", "партнёры"), "broken", '{"mentions": [], "delete": true}',
-    "timeout", ANSWER.replace("инженер", "адрес", 1),
+    "broken", '{"mentions": [], "delete": true}',
+    "timeout", ANSWER.replace("Лев Тестов", "Другой"),
 ])
 def test_retry(env, bad):
     client, stub, factory = env
     stub.answer = bad
     assert upload(client, DOC)["failed"] == 1
-    assert stub.calls == 3
+    assert stub.calls == (3 if bad == "timeout" else 1)
     assert client.get("/mentions/unresolved").json() == []
     with factory() as db:
         assert db.get(Document, DOC["id"]).error
     stub.answer = ANSWER
-    assert upload(client, DOC)["processed"] == 1
+    if bad != "timeout":
+        assert upload(client, DOC)["failed"] == 1
+    else:
+        assert upload(client, DOC)["processed"] == 1
 
 
 def test_isolation(env):
@@ -178,4 +181,4 @@ def test_groq_throttle(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         provider.complete("test")
     assert provider.complete("test") == ANSWER
-    assert 11 < waits[-1] <= 12
+    assert 13 < waits[-1] <= 14

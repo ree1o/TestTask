@@ -49,7 +49,13 @@ class Extraction(Record):
 
 
 class Stats(BaseModel):
+    partial: int = 0
+    rejected_claims: int = 0
     processed: int = 0
     skipped: int = 0
     failed: int = 0
     errors: list[dict] = Field(default_factory=list)
+
+
+class Checked(Extraction):
+    issues: list[dict] = Field(default_factory=list)

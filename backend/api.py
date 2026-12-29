@@ -59,6 +59,7 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
             source = m.document.original
             return {
                 "id": m.id, "name": m.name, "quote": m.quote,
+                "status": m.document.status,
                 "publication": {k: source.get(k) for k in ("id", "title", "url", "source", "published_at")},
                 "claims": [
                     dict(id=c.id, kind=c.kind, value=c.value, company=c.company,
