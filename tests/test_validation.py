@@ -70,3 +70,10 @@ def test_wrong_person_and_company_are_isolated():
     result = llm.validate(json.dumps(raw), quote, quote)
     assert len(result.mentions[0].claims) == 1
     assert len(result.issues) == 3
+
+
+def test_business_intention_does_not_establish_ownership():
+    quote = "Иван Петров ушёл строить собственный бизнес."
+    claim = llm.Assertion(kind="ownership", value="ушёл строить собственный бизнес", quote=quote)
+    with pytest.raises(llm.ExtractionError, match="unsupported_ownership"):
+        llm.check_claim("Иван Петров", claim, quote, quote)

@@ -140,6 +140,9 @@ def check_claim(name: str, claim: Assertion, text: str, safe: str) -> None:
         raise ExtractionError("wrong_subject")
     if any(v and not supported(v, quote) for v in (claim.value, claim.company, claim.period)):
         raise ExtractionError("unsupported_span")
+    if claim.kind == "ownership" and re.search(
+            r"уш[её]л строить|планирует открыть|намерен основать|plans to start", claim.value, re.I):
+        raise ExtractionError("unsupported_ownership")
     if claim.kind == "ownership" and re.search(r"основател|негізін қалаушы|founder", claim.value, re.I):
         raise ExtractionError("unsupported_ownership")
     if claim.kind in RELATIONS:
