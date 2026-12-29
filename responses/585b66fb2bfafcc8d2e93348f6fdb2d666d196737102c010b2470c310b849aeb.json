@@ -1,0 +1,37 @@
+{
+  "mentions": [
+    {
+      "name": "Timur Akzhelkenov",
+      "quote": "\"You share a warehouse when an empty one hurts more than your pride,\" said Timur Akzhelkenov, founder of StepCargo and an independent director at PortLine.",
+      "claims": [
+        {
+          "kind": "role",
+          "value": "founder of StepCargo",
+          "company": null,
+          "period": null,
+          "quote": "\"You share a warehouse when an empty one hurts more than your pride,\" said Timur Akzhelkenov, founder of StepCargo and an independent director at PortLine."
+        },
+        {
+          "kind": "role",
+          "value": "independent director at PortLine",
+          "company": null,
+          "period": null,
+          "quote": "\"You share a warehouse when an empty one hurts more than your pride,\" said Timur Akzhelkenov, founder of StepCargo and an independent director at PortLine."
+        }
+      ]
+    },
+    {
+      "name": "Viktor Lemeshko",
+      "quote": "Viktor Lemeshko, who runs TransAltyn, agreed in principle but warned that insurance rules lag behind practice.",
+      "claims": [
+        {
+          "kind": "role",
+          "value": "runs TransAltyn",
+          "company": null,
+          "period": null,
+          "quote": "Viktor Lemeshko, who runs TransAltyn, agreed in principle but warned that insurance rules lag behind practice."
+        }
+      ]
+    }
+  ]
+}

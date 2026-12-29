@@ -152,3 +152,30 @@ def test_cache_miss_on_full_dataset(tmp_path, monkeypatch):
         assert result["failed"] == len(records)
         assert all(e["reason"] == "cache_miss" for e in result["errors"])
         assert api.get("/mentions/unresolved").json() == []
+
+
+def test_groq_throttle(monkeypatch):
+    monkeypatch.setattr(config, "KEY", "test")
+    monkeypatch.setattr(config, "BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(config, "MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setattr(config, "CACHE_ONLY", False)
+    waits = []
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+    replies = [429, 200]
+
+    def post(url, **kwargs):
+        schema = kwargs["json"]["response_format"]["json_schema"]
+        assert schema["strict"]
+        for obj in schema["schema"]["$defs"].values():
+            assert set(obj["required"]) == set(obj["properties"])
+            assert not obj["additionalProperties"]
+        return httpx.Response(replies.pop(0), request=httpx.Request("POST", url),
+                              headers={"Retry-After": "12"}, json={"choices": [
+                                  {"finish_reason": "stop", "message": {"content": ANSWER}}]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    provider = llm.ChatProvider()
+    with pytest.raises(httpx.HTTPStatusError):
+        provider.complete("test")
+    assert provider.complete("test") == ANSWER
+    assert 11 < waits[-1] <= 12
