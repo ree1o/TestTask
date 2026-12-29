@@ -102,6 +102,11 @@ def features(m: Mention) -> dict[str, set[str]]:
         data["работа"].add("founder / " + organization(founder))
     for c in m.claims:
         company = employer(c)
+        # An appositive founder affiliation is not the board appointment.
+        if founder and company == founder and re.search(
+                r"независим\w* директор\w*|independent director", c.value, re.I):
+            if company not in m.quote.split(m.name)[0]:
+                company = None
         if company and c.kind in ("role", "work", "employment"):
             data["компания"].add(organization(company))
         if c.period and c.period in c.quote:
@@ -116,6 +121,8 @@ def features(m: Mention) -> dict[str, set[str]]:
             data["контакт"].add(c.kind + "/" + latin(c.person))
         if c.kind in ("role", "work", "employment"):
             role = latin(c.value)
+            if re.fullmatch(r"покинул[аи]? пост директора", c.value, re.I):
+                role = latin("директор")
             source_value = c.surface or c.value
             if re.search(r"генеральный директор|^возглавляет$|^runs ", source_value, re.I):
                 role = "chief"
