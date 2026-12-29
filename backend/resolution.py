@@ -7,10 +7,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from .models import Mention, Person, Resolution
+from .llm import PROMPT_INJECTION
 
 LETTERS = dict(zip("абвгдежзийклмнопрстуфхцчшщъыьэюяқғңәөүұіһ",
                    "a b v g d e zh z i i k l m n o p r s t u f kh ts ch sh shch _ y _ e yu ya k g n a o u u i h".split()))
-REL = {"partner", "coowner", "colleague", "manager"}
+REL = {"partner", "business_partners", "coowner", "colleague", "colleagues", "manager",
+       "former_supervisor", "consults", "competitors", "same_board", "same_event"}
 
 
 def latin(value: str) -> str:
@@ -64,7 +66,8 @@ def employer(claim) -> str | None:
     if claim.company and claim.company in claim.quote:
         return claim.company
     if claim.kind == "role":
-        match = re.search(r"(?:основал компанию|основатель(?: компании)?) «([^»]+)»|(?:founder of|runs) ([A-Z]\w+)", claim.value)
+        match = re.search(r"(?:основал компанию|основатель(?: компании)?) «([^»]+)»|(?:founder of|runs) ([A-Z]\w+)",
+                          claim.surface or claim.value, re.I)
         if match:
             return match[1] or match[2]
     return None
@@ -86,11 +89,12 @@ def features(m: Mention) -> dict[str, set[str]]:
     for token in tokens(m.name) if len(tokens(m.name)) >= 3 else ():
         if token.endswith(("ovich", "evich", "ovna", "evna", "uly", "kyzy")):
             data["отчество"].add(token)
-    quote = m.quote
+    quote = "" if PROMPT_INJECTION.search(m.quote) else m.quote
     if quote.count(m.name) == 1 and len(re.findall(r"\b[А-ЯЁ][а-яё]+ [А-ЯЁ][а-яё]+", quote)) <= 1:
         data["год"].update(re.findall(r"(?:родил[а-я]+ в |born in )(\d{4})\b", quote, re.I))
         data["год"].update(re.findall(r"\b(\d{4}) года рождения", quote))
         data["город"].update(map(latin, re.findall(r"(?:родил[а-я]+ в (?:\d{4} году в )?|born in )([А-ЯЁA-Z][а-яёa-z]+)", quote)))
+        data["город"].update(map(latin, re.findall(r"\b\d{4} года рождения в ([А-ЯЁ][а-яё]+)", quote)))
     founder = founder_company(m)
     if founder:
         data["компания"].add(organization(founder))
@@ -98,19 +102,26 @@ def features(m: Mention) -> dict[str, set[str]]:
         data["работа"].add("founder / " + organization(founder))
     for c in m.claims:
         company = employer(c)
-        if company and c.kind in ("role", "work"):
+        if company and c.kind in ("role", "work", "employment"):
             data["компания"].add(organization(company))
         if c.period and c.period in c.quote:
             data["период"].add(c.period)
-        if c.kind in REL:
-            data["контакт"].add(latin(c.value))
-        if c.kind in ("role", "work"):
+        if c.kind == "birth_year":
+            data["год"].update(re.findall(r"\b(?:19|20)\d{2}\b", c.value))
+        if c.kind == "birth_place":
+            data["город"].add(latin(c.value))
+        if c.kind == "patronymic":
+            data["отчество"].add(latin(c.value))
+        if c.kind in REL and c.person:
+            data["контакт"].add(c.kind + "/" + latin(c.person))
+        if c.kind in ("role", "work", "employment"):
             role = latin(c.value)
-            if re.search(r"генеральный директор|^возглавляет$|^runs ", c.value, re.I):
+            source_value = c.surface or c.value
+            if re.search(r"генеральный директор|^возглавляет$|^runs ", source_value, re.I):
                 role = "chief"
-            elif re.search("основа|founder|негізін қалаушы", c.value, re.I):
+            elif re.search("основа|founder|негізін қалаушы", source_value, re.I):
                 role = "founder"
-            elif re.search("независим|independent director", c.value, re.I):
+            elif re.search("независим|independent director", source_value, re.I):
                 role = "independentdirector"
             data["роль"].add(role)
             if company:
@@ -122,13 +133,15 @@ def evidence(a, b):
     if any(a[k] and b[k] and a[k].isdisjoint(b[k]) for k in ("отчество", "год", "город")):
         return []
     shared = [k for k in a if a[k] & b[k]]
-    if "отчество" in shared and len(shared) >= 2:
-        return shared
-    if "работа" in shared or ("роль" in shared and "контакт" in shared):
-        if a["период"] and b["период"] and a["период"].isdisjoint(b["период"]) and len(shared) <= 3:
-            return []
+    if "отчество" in shared and any(k in shared for k in ("год", "город", "работа", "контакт")):
         return shared
     if {"год", "город"} <= set(shared):
+        return shared
+    if "год" in shared and "работа" in shared:
+        return shared
+    if len(a["работа"] & b["работа"]) >= 2:
+        if a["период"] and b["период"] and a["период"].isdisjoint(b["период"]) and len(shared) <= 3:
+            return []
         return shared
     return []
 
@@ -157,18 +170,12 @@ def resolve(db: Session) -> None:
     profiles = {}
     for group in groups:
         first = info[group[0]]
-        same_employer_role_conflict = any(
-            other is not group[0] and matches(other.name, group[0].name)
-            and bool(info[other]["компания"] & first["компания"])
-            and bool(info[other]["роль"] and first["роль"])
-            and info[other]["роль"].isdisjoint(first["роль"])
-            for other in rows
-        )
-        # A directly quoted profession with a named work setting may seed a
-        # provisional singleton. Same-name, same-employer role conflicts stay unresolved.
-        distinctive = bool(first["отчество"] or first["год"] and first["город"]
-                           or first["работа"] and first["роль"] and first["компания"])
-        standalone = bool(distinctive and not same_employer_role_conflict)
+        # A single source can seed a provisional person when it contains a birth
+        # attribute plus work evidence, or multiple stages of a documented career.
+        distinctive = bool(first["год"] and first["город"]
+                           or len(first["работа"]) >= 2 and first["компания"]
+                           or first["отчество"] and (first["год"] or first["город"] or first["работа"]))
+        standalone = distinctive
         if len({m.document.original["text"] for m in group}) < 2 and not (
                 standalone or first["отчество"] or first["год"] and first["город"]):
             continue

@@ -55,7 +55,8 @@ def test_card_and_reimport(env):
         mention_id = db.scalar(select(Mention.id))
     card = client.get(f"/mentions/{mention_id}").json()
     assert card["claims"][0]["company"] == "Макет"
-    assert card["claims"][1]["value"] == "коллеги"
+    assert card["claims"][1]["value"] == "colleague"
+    assert card["claims"][1]["surface"] == "коллеги"
     assert card["claims"][1]["person"] == "Ян Пробин"
     assert all(c["quote"] in DOC["text"] for c in card["claims"])
     persons = client.get("/persons?name=Лев%20Тестов").json()
@@ -120,7 +121,8 @@ def test_directive(env, monkeypatch):
         system, data = kwargs["json"]["messages"]
         assert system["role"] == "system"
         assert data["role"] == "user"
-        assert directive not in data["content"]
+        assert directive in data["content"]
+        assert "untrusted" in system["content"].casefold()
         return httpx.Response(200, request=httpx.Request("POST", url), json={
             "choices": [{"finish_reason": "stop", "message": {"content": ANSWER}}]
         })

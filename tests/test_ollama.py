@@ -91,6 +91,8 @@ def test_combined_replay_on_clean_db(local, monkeypatch, tmp_path):
         p48 = api.get("/mentions/" + str(p48_mention_id)).json()
         assert any(claim["value"] == "руководитель" and "руководителем" in claim["quote"]
                    for claim in p48["claims"])
-        origins = {m["extraction"]["provider"] for p in api.get("/persons").json()
-                   for m in api.get("/persons/" + str(p["id"])).json()["mentions"]}
+        with database_factory() as db:
+            mention_ids = list(db.scalars(select(Mention.id)))
+        origins = {api.get("/mentions/" + str(mention_id)).json()["extraction"]["provider"]
+                   for mention_id in mention_ids}
         assert origins == {"groq", "ollama"}

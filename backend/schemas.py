@@ -30,9 +30,12 @@ class Publication(Record):
 
 
 class Assertion(Record):
-    kind: Literal["role", "ownership", "work", "education", "event",
-                  "colleague", "coowner", "partner", "manager"]
+    kind: Literal["role", "ownership", "work", "employment", "education", "event",
+                  "birth_year", "birth_place", "patronymic", "qualification", "activity", "achievement",
+                  "colleague", "colleagues", "coowner", "partner", "business_partners", "manager",
+                  "former_supervisor", "consults", "competitors", "same_board", "same_event"]
     value: Text
+    surface: Text | None = None
     person: Text | None = None
     company: Text | None = None
     period: Text | None = None

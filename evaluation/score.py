@@ -13,7 +13,10 @@ from types import SimpleNamespace
 from backend.cards import biography
 from backend.evidence import timeline
 
-RELATIONS = {"colleague", "coowner", "partner", "manager"}
+RELATIONS = {
+    "colleague", "colleagues", "coowner", "partner", "business_partners", "manager",
+    "former_supervisor", "consults", "competitors", "same_board", "same_event",
+}
 # Human gold labels can be more specific than the service's extraction schema.
 # Keep their original kind so unsupported distinctions count as extraction misses.
 ANNOTATION_RELATION_KINDS = RELATIONS | {
@@ -27,6 +30,16 @@ ANNOTATION_FACT_KINDS = {
 }
 STATUSES = {"identified", "ambiguous", "irrelevant"}
 ACTUALITY = {"current", "historical", "unknown"}
+SEMANTIC_KIND = {"work": "work", "employment": "work"}
+SEMANTIC_VALUE = {
+    "role": {
+        "директор компании": "директор",
+        "company director": "director",
+        "основал компанию": "основатель",
+        "founder of the company": "founder",
+        "основатель компании": "основатель",
+    },
+}
 
 
 def norm(value: str | None) -> str:
@@ -50,7 +63,19 @@ def fact_key(row: dict) -> tuple:
             norm(row.get("period")), row["actuality"])
 
 
+def semantic_fact_key(row: dict) -> tuple:
+    kind = SEMANTIC_KIND.get(row["kind"], row["kind"])
+    value = norm(row["value"])
+    value = SEMANTIC_VALUE.get(row["kind"], {}).get(value, value)
+    return (kind, value, norm(row.get("company")), norm(row.get("period")), row["actuality"])
+
+
 def relation_key(row: dict, aliases: dict[str, set[str]], expected: bool) -> tuple:
+    target = relation_target(row, aliases, expected)
+    return (row["kind"], target, norm(row.get("company")), norm(row.get("period")))
+
+
+def relation_target(row: dict, aliases: dict[str, set[str]], expected: bool) -> tuple:
     target_id = row.get("person_identity_id") if expected else None
     target_name = row.get("person_name") if expected else row.get("person")
     normalized = norm(target_name)
@@ -59,7 +84,7 @@ def relation_key(row: dict, aliases: dict[str, set[str]], expected: bool) -> tup
     else:
         possible = aliases.get(normalized, set())
         target = ("identity", next(iter(possible))) if len(possible) == 1 else ("name", normalized)
-    return (row["kind"], target, norm(row.get("company")), norm(row.get("period")))
+    return target
 
 
 def source_span(source: str, quote: str) -> tuple[int, int] | None:
@@ -184,7 +209,9 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
                 aliases[norm(mention["surface"])].add(mention["identity_id"])
 
     expected_facts, predicted_facts = Counter(), Counter()
+    semantic_expected_facts, semantic_predicted_facts = Counter(), Counter()
     expected_relations, predicted_relations = Counter(), Counter()
+    expected_relation_participants, predicted_relation_participants = Counter(), Counter()
     expected_mentions, predicted_mentions = Counter(), Counter()
     identity_rows = []
     ambiguous = Counter()
@@ -225,8 +252,13 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
             want_facts = Counter((*scope, *fact_key(f)) for f in gold.get("facts", []))
             got_facts = Counter((*scope, *fact_key(c)) for c in (found["claims"] if found else [])
                                 if c["kind"] not in RELATIONS)
+            semantic_want = Counter((*scope, *semantic_fact_key(f)) for f in gold.get("facts", []))
+            semantic_got = Counter((*scope, *semantic_fact_key(c))
+                                   for c in (found["claims"] if found else []) if c["kind"] not in RELATIONS)
             expected_facts.update(want_facts)
             predicted_facts.update(got_facts)
+            semantic_expected_facts.update(semantic_want)
+            semantic_predicted_facts.update(semantic_got)
             missed_facts += sum((want_facts - got_facts).values())
             extra_facts += sum((got_facts - want_facts).values())
             extra_claims += sum((got_facts - want_facts).values())
@@ -236,6 +268,11 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
                                     if c["kind"] in RELATIONS and c.get("person"))
             expected_relations.update(want_relations)
             predicted_relations.update(got_relations)
+            expected_relation_participants.update(
+                (*scope, r["kind"], relation_target(r, aliases, True)) for r in gold.get("relations", []))
+            predicted_relation_participants.update(
+                (*scope, c["kind"], relation_target(c, aliases, False))
+                for c in (found["claims"] if found else []) if c["kind"] in RELATIONS and c.get("person"))
             extra_claims += sum((got_relations - want_relations).values())
         for row in actual.get(doc_id, []):
             if row["id"] not in used_actual:
@@ -244,8 +281,13 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
                 extra_facts += sum(c["kind"] not in RELATIONS for c in row["claims"])
                 scope = (doc_id, norm(row["name"]))
                 predicted_facts.update((*scope, *fact_key(c)) for c in row["claims"] if c["kind"] not in RELATIONS)
+                semantic_predicted_facts.update((*scope, *semantic_fact_key(c)) for c in row["claims"]
+                                                if c["kind"] not in RELATIONS)
                 predicted_relations.update((*scope, *relation_key(c, aliases, False)) for c in row["claims"]
                                            if c["kind"] in RELATIONS and c.get("person"))
+                predicted_relation_participants.update(
+                    (*scope, c["kind"], relation_target(c, aliases, False)) for c in row["claims"]
+                    if c["kind"] in RELATIONS and c.get("person"))
 
     false_merges = false_splits = 0
     for i, (gold_a, actual_a) in enumerate(identity_rows):
@@ -259,8 +301,20 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
         "not_yet_reviewed_documents": sum(a.get("complete") is not True for a in annotations.get("annotations", [])),
         "fact_counts": {"expected": sum(expected_facts.values()), "extracted": sum(predicted_facts.values()),
                         "missed": missed_facts, "extra": extra_facts, **metrics(expected_facts, predicted_facts)},
+        "semantic_fact_counts": {
+            "expected": sum(semantic_expected_facts.values()),
+            "extracted": sum(semantic_predicted_facts.values()),
+            **metrics(semantic_expected_facts, semantic_predicted_facts),
+            "rules": "Alias work/employment; director company/director; company director/director; founded company/founder. Keep company, period and actuality exact.",
+        },
         "relation_counts": {"expected": sum(expected_relations.values()), "extracted": sum(predicted_relations.values()),
                             **metrics(expected_relations, predicted_relations)},
+        "relation_kind_and_participant": {
+            "expected": sum(expected_relation_participants.values()),
+            "extracted": sum(predicted_relation_participants.values()),
+            **metrics(expected_relation_participants, predicted_relation_participants),
+            "note": "Diagnostic only; the strict relation metric also requires company and period to match.",
+        },
         "mention_detection": metrics(expected_mentions, predicted_mentions),
         "identity": {"expected_identified_mentions": len(identity_rows),
                      "identified_but_unresolved": ambiguous["identified_but_unresolved"],

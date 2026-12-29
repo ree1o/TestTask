@@ -61,7 +61,7 @@ def profile(db: Session, person: Person) -> dict:
             links.append(dict(kind="role", value="основатель", company=company, period=None,
                               document_id=m.document_id, quote=m.quote, url=publication["url"]))
         for c in m.claims:
-            links.append(dict(kind=c.kind, value=c.value, person=c.person, subject=m.name,
+            links.append(dict(kind=c.kind, value=c.value, surface=c.surface, person=c.person, subject=m.name,
                               subject_person_id=m.person_id, company=employer(c) or (
                 company if c.kind == "role" and ("основател" in c.value.casefold()
                 or "директор" in c.value.casefold() and "независим" not in c.value.casefold()) else None),

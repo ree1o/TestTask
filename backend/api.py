@@ -82,7 +82,7 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
             issues = json.loads(m.document.error or "[]") if m.document.status == "partial" else []
             normalized = next((issue.get("model_name") for issue in issues
                                if issue.get("surface") == m.name), None)
-            claims = [dict(id=c.id, kind=c.kind, value=c.value, person=c.person, company=c.company,
+            claims = [dict(id=c.id, kind=c.kind, value=c.value, surface=c.surface, person=c.person, company=c.company,
                            period=c.period, quote=c.quote, document_id=m.document_id, url=source["url"])
                       for c in m.claims]
             conflicts = assess(claims, {m.document_id: source}, date.today())

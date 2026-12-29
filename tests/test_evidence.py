@@ -59,10 +59,10 @@ def test_roles_and_missing_date():
 
 def test_older_upload_preserves_identity(app):
     client, factory = app
-    add(factory, "z", "Иван Петров", "генеральный директор")
+    add(factory, "z", "Иван Петров", "генеральный директор", extra="1980 года рождения в Караганде")
     first = client.get("/persons").json()[0]["id"]
     assert client.get(f"/persons/{first}").json()["mentions"][0]["confidence"] == "provisional"
-    add(factory, "a", "Иван Петров", "генеральный директор", extra="Встреча.")
+    add(factory, "a", "Иван Петров", "генеральный директор", extra="1980 года рождения в Караганде. Встреча.")
     with factory() as db:
         for key, year in (("z", "2024"), ("a", "2008")):
             doc = db.get(Document, key)
@@ -87,7 +87,7 @@ def test_foundation_years_and_author():
 
 def test_provisional_director(app):
     client, factory = app
-    add(factory, "only", "Иван Тестов", "директор")
+    add(factory, "only", "Иван Тестов", "директор", extra="1980 года рождения в Караганде")
     result = client.get("/persons").json()
     assert len(result) == 1
     card = client.get(f"/persons/{result[0]['id']}").json()
@@ -120,12 +120,13 @@ def test_incremental_api_reassesses_without_reextracting(env):
 
     client, stub, _ = env
     current = dict(DOC, id="new", source="Журнал", published_at="2024-01-01",
-                   text="Лев Тестов — директор «Макет». Сегодня вышел отчёт.")
+                   text="Лев Тестов, 1980 года рождения в Караганде, директор «Макет». Сегодня вышел отчёт.")
     older = dict(DOC, id="old", source="Газета", published_at="2015-03-01",
-                 text="На собрании Лев Тестов — директор «Макет».")
-    stub.answer = json.dumps({"mentions": [{"name": "Лев Тестов", "quote": "Лев Тестов — директор «Макет».",
+                 text="На собрании Лев Тестов, 1980 года рождения в Караганде, директор «Макет».")
+    quote = "Лев Тестов, 1980 года рождения в Караганде, директор «Макет»."
+    stub.answer = json.dumps({"mentions": [{"name": "Лев Тестов", "quote": quote,
                           "claims": [{"kind": "role", "company": "Макет", "value": "директор",
-                                      "quote": "Лев Тестов — директор «Макет»."}]}]})
+                                      "quote": quote}]}]})
     assert upload(client, current)["processed"] == 1
     pid = client.get("/persons").json()[0]["id"]
     assert client.get(f"/persons/{pid}").json()["facts"][0]["reliability"] == "unverified"

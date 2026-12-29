@@ -9,4 +9,5 @@ def test_additive_claim_person_migration(tmp_path):
         connection.exec_driver_sql("CREATE TABLE claims (id INTEGER PRIMARY KEY, kind TEXT)")
     upgrade(engine)
     assert "person" in {column["name"] for column in inspect(engine).get_columns("claims")}
+    assert "surface" in {column["name"] for column in inspect(engine).get_columns("claims")}
     engine.dispose()

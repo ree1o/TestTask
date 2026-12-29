@@ -56,11 +56,11 @@ def test_incremental_and_reverse(app):
     add(factory, "a", "И. Петров", "инженер")
     assert not client.get("/persons").json()
     add(factory, "b", "Иван Иванович Петров", "инженер")
-    assert not client.get("/mentions/unresolved").json()
+    assert len(client.get("/mentions/unresolved").json()) == 1
     first = client.get("/persons").json()
     assert len(first) == 1
     add(factory, "c", "Иван Петров", "")
-    assert len(client.get("/mentions/unresolved").json()) == 1
+    assert len(client.get("/mentions/unresolved").json()) == 2
     assert client.get("/persons").json() == first
 
 
@@ -120,3 +120,52 @@ def test_unique_engineer_signature_can_seed_provisional_card(app):
     assert len(people) == 1
     card = client.get(f"/persons/{people[0]['id']}").json()
     assert card["mentions"][0]["confidence"] == "provisional"
+
+
+def test_birth_year_and_career_history_seed_and_link_person(app):
+    client, factory = app
+    first = "Илья Петров, 1990 года рождения, начал стажёром в «Маршрут» и стал инженером там же."
+    second = "Инженер Илья Петров, 1990 года рождения, работает в «Маршрут»."
+    for key, quote, claims in [
+        ("career-a", first, [
+            Claim(kind="birth_year", value="1990", surface="1990 года рождения", quote=first),
+            Claim(kind="role", value="стажёр", surface="стажёром", company="Маршрут", quote=first),
+            Claim(kind="role", value="инженер", surface="инженером", company="Маршрут", quote=first),
+        ]),
+        ("career-b", second, [
+            Claim(kind="birth_year", value="1990", surface="1990 года рождения", quote=second),
+            Claim(kind="role", value="инженер", surface="Инженер", company="Маршрут", quote=second),
+        ]),
+    ]:
+        with factory() as db:
+            db.add(Mention(document=Document(id=key, original=dict(id=key, text=quote, title=key,
+                         source="test", url="https://test.example"), status="done"),
+                         name="Илья Петров", quote=quote, claims=claims))
+            db.commit()
+            resolve(db)
+    people = client.get("/persons?name=Илья Петров").json()
+    assert len(people) == 1
+    profile = client.get(f"/persons/{people[0]['id']}").json()
+    assert len(profile["mentions"]) == 2
+
+
+def test_employment_claims_are_identity_evidence(app):
+    """Employment rows contribute the same company/career evidence as role rows."""
+    client, factory = app
+    name = "Илья Петров"
+    quote = "Илья Петров пришёл стажёром в «Маршрут». Сегодня он инженер в «Маршрут»."
+    claims = [
+        Claim(kind="employment", value="стажёром", surface="стажёром", company="Маршрут", quote=quote),
+        Claim(kind="employment", value="инженер", surface="инженер", company="Маршрут", quote=quote),
+    ]
+    with factory() as db:
+        doc = Document(id="employment-signature", original=dict(
+            id="employment-signature", text=quote, title="test", source="test",
+            url="https://test.example"), status="done")
+        db.add(Mention(document=doc, name=name, quote=quote, claims=claims))
+        db.commit()
+        resolve(db)
+
+    people = client.get("/persons?name=Илья Петров").json()
+    assert len(people) == 1
+    assert "Маршрут" in people[0]["signs"]

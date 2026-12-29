@@ -1,0 +1,12 @@
+{
+  "model": "qwen3.5:4b",
+  "provider": "ollama",
+  "prompt": "ollama-v2",
+  "schema": "75d0b1e633c9ef75315d614bfe98eb6dcc4b85e9df4711fa8cba1033e9e7bbca",
+  "fragments": [
+    "dece30d0bb2382e3da8d322d434372a7dacb01bd20fd8bdc57d83412dd72f933",
+    "006323beabfe03a13fff7414df5162844e6eaa5b0c99e13f89d1dfd993e691b4",
+    "17ecab6ab80bed55527ad59e32e4ecf2e3c1b223432d5e9fd479b1d34f016afe",
+    "4db3c656bff7c58a798eea70038879f076f53ca8a77a1f26952afd62ad9aabe3"
+  ]
+}

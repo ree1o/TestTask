@@ -24,7 +24,7 @@ function useApi<T>(path: string): { data?: T, error?: string } {
 type Person = {id:number, name:string, signs:string[], reason?:string}
 type Origin = {id:string, title:string, source:string, published_at:string|null, url:string}
 type Fact = {
-  kind:string, value:string, person:string|null, company:string|null, period:string|null, document_id:string,
+  kind:string, value:string, surface?:string|null, person:string|null, company:string|null, period:string|null, document_id:string,
   url:string, source:string, published_at:string|null, reliability:string, reasons:string[],
   actuality:string, quote:string, event_year:number|null, independent_sources:string[]
 }
@@ -39,8 +39,12 @@ type Corpus = {total:number, done:number, partial:number, failed:number}
 const labels:Record<string,string> = {
   confirmed:"Подтверждено", probable:"Вероятно", unverified:"Не проверено", disputed:"Спорно",
   current:"Актуально", historical:"История", unknown:"Актуальность неизвестна",
-  role:"Должность", ownership:"Доля", work:"Работа", education:"Образование", biography:"Биография",
-  event:"Событие", colleague:"Коллега", coowner:"Совладелец", partner:"Партнёр", manager:"Руководитель"
+  role:"Должность", ownership:"Доля", work:"Работа", employment:"Трудовая история",
+  education:"Образование", biography:"Биография", birth_year:"Год рождения", birth_place:"Место рождения",
+  patronymic:"Отчество", qualification:"Квалификация", activity:"Деятельность", achievement:"Достижение",
+  event:"Событие", colleague:"Коллега", colleagues:"Коллеги", coowner:"Совладелец", partner:"Партнёр",
+  business_partners:"Деловые партнёры", manager:"Руководитель", former_supervisor:"Бывший руководитель",
+  consults:"Консультирует", competitors:"Конкуренты", same_board:"Совет директоров", same_event:"Общее мероприятие"
 }
 const dateOf = (iso:string|null) => iso ? iso.split("-").reverse().join(".") : "Без даты"
 
@@ -57,6 +61,7 @@ function FactRow({fact,docs,open=false}:{fact:Fact,docs:Origin[],open?:boolean})
     <summary>
       <div><small>{labels[fact.kind]}{fact.company && " · " + fact.company}</small>
         <strong>{fact.value}</strong>
+        {fact.surface && fact.surface !== fact.value && <small>Формулировка в источнике: {fact.surface}</small>}
         {fact.person && <small>С участием: {fact.person}</small>}
         {(fact.period || fact.event_year) && <small>{fact.period || "Год события · " + fact.event_year}</small>}
       </div>
