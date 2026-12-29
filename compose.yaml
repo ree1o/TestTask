@@ -1,0 +1,19 @@
+name: publication-index
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_CACHE_ONLY: ${LLM_CACHE_ONLY:-false}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./data:/app/data"]
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    depends_on: [backend]
+    ports: ["127.0.0.1:5173:5173"]
