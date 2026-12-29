@@ -1,0 +1,7 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "provider": "groq",
+  "prompt": "v2",
+  "schema": "76722535dd379718633fceebf1b91bd295824e03ba1109690ca983d020e0c654",
+  "fragments": []
+}

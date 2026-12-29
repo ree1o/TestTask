@@ -1,0 +1,7 @@
+{
+  "model": "qwen3.5:4b",
+  "provider": "ollama",
+  "prompt": "ollama-v1",
+  "schema": "789a72e5b88c69606791d204e8aa9eaf892eb24809cea1fa594a5e0c6efed2af",
+  "fragments": []
+}
