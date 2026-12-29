@@ -24,6 +24,7 @@ def main() -> None:
     from . import config
     from .db import Base, sessions
     from .llm import ChatProvider
+    from .migrations import upgrade
     from .services import import_batch
 
     config.INDEX_CACHE = args.index_cache
@@ -34,6 +35,7 @@ def main() -> None:
     Path("data").mkdir(exist_ok=True)
     engine = sessions.kw["bind"]
     Base.metadata.create_all(engine)
+    upgrade(engine)
     with sessions() as db:
         stats = import_batch(db, items, provider)
         print(stats.model_dump_json())

@@ -36,6 +36,7 @@ class Claim(Base):
     mention_id: Mapped[int] = mapped_column(ForeignKey("mentions.id"), index=True)
     kind: Mapped[str]
     value: Mapped[str]
+    person: Mapped[str | None]
     company: Mapped[str | None]
     period: Mapped[str | None]
     quote: Mapped[str]

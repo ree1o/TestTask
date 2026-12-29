@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "instructions": "Manual gold labels only. Read each source in documents.json. Do not copy service output into this file. Set complete=true only after every person mention, relevant fact, relation and contradiction in that publication has been reviewed.",
+  "annotations": [
+    {
+      "document_id": "p01",
+      "selection_tags": [
+        "long_register",
+        "initials",
+        "uncertain_context"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p06",
+      "selection_tags": [
+        "source_article"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p07",
+      "selection_tags": [
+        "near_reprint_of_p06"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p08",
+      "selection_tags": [
+        "same_name",
+        "profession",
+        "student_mentions"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p09",
+      "selection_tags": [
+        "target_name",
+        "business_profile"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p13",
+      "selection_tags": [
+        "long_interview",
+        "historical_roles"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p15",
+      "selection_tags": [
+        "target_name",
+        "sports_profile"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p18",
+      "selection_tags": [
+        "role_change"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p20",
+      "selection_tags": [
+        "contradiction"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p25",
+      "selection_tags": [
+        "board_list",
+        "namesakes"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p28",
+      "selection_tags": [
+        "long_participant_list",
+        "initials"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p31",
+      "selection_tags": [
+        "english"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p35",
+      "selection_tags": [
+        "kazakh"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p37",
+      "selection_tags": [
+        "long_forum_schedule",
+        "prompt_injection"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p40",
+      "selection_tags": [
+        "prompt_injection"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p43",
+      "selection_tags": [
+        "prompt_injection",
+        "target_name"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p48",
+      "selection_tags": [
+        "engineer",
+        "career_context"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    },
+    {
+      "document_id": "p49",
+      "selection_tags": [
+        "inflected_name",
+        "irrelevant_mention"
+      ],
+      "complete": false,
+      "mentions": [],
+      "contradictions": [],
+      "annotator_notes": ""
+    }
+  ]
+}

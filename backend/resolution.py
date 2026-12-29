@@ -157,8 +157,18 @@ def resolve(db: Session) -> None:
     profiles = {}
     for group in groups:
         first = info[group[0]]
-        standalone = bool(first["работа"] and (
-            first["роль"] & {"founder", "chief", "direktor", "director"} or first["период"]))
+        same_employer_role_conflict = any(
+            other is not group[0] and matches(other.name, group[0].name)
+            and bool(info[other]["компания"] & first["компания"])
+            and bool(info[other]["роль"] and first["роль"])
+            and info[other]["роль"].isdisjoint(first["роль"])
+            for other in rows
+        )
+        # A directly quoted profession with a named work setting may seed a
+        # provisional singleton. Same-name, same-employer role conflicts stay unresolved.
+        distinctive = bool(first["отчество"] or first["год"] and first["город"]
+                           or first["работа"] and first["роль"] and first["компания"])
+        standalone = bool(distinctive and not same_employer_role_conflict)
         if len({m.document.original["text"] for m in group}) < 2 and not (
                 standalone or first["отчество"] or first["год"] and first["город"]):
             continue

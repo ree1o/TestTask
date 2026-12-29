@@ -12,6 +12,7 @@ from sqlalchemy.orm import joinedload
 from .db import Base, sessions
 from .llm import ChatProvider, Provider
 from .models import Document, Mention, Person, Resolution
+from .migrations import upgrade
 from .resolution import matches, resolve
 from .cards import people, profile
 from .schemas import Stats
@@ -23,6 +24,7 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         engine = factory.kw["bind"]
         Base.metadata.create_all(engine)
+        upgrade(engine)
         with factory() as db:
             resolve(db)
         try:
@@ -80,7 +82,7 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
             issues = json.loads(m.document.error or "[]") if m.document.status == "partial" else []
             normalized = next((issue.get("model_name") for issue in issues
                                if issue.get("surface") == m.name), None)
-            claims = [dict(id=c.id, kind=c.kind, value=c.value, company=c.company,
+            claims = [dict(id=c.id, kind=c.kind, value=c.value, person=c.person, company=c.company,
                            period=c.period, quote=c.quote, document_id=m.document_id, url=source["url"])
                       for c in m.claims]
             conflicts = assess(claims, {m.document_id: source}, date.today())

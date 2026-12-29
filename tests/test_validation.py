@@ -31,6 +31,35 @@ def test_date():
     assert not llm.supported("2024-05-04", "3 мая 2024 года")
 
 
+def test_normalized_profession_keeps_exact_inflected_evidence():
+    case = json.loads((Path(__file__).parents[1] / "fixtures/validation_cases.json").read_text(encoding="utf8"))["normalized_profession"]
+    claim = llm.Assertion(kind="role", value=case["value"], quote=case["quote"])
+    llm.check_claim(case["name"], claim, case["quote"], case["quote"])
+
+
+def test_structured_relation_and_legacy_cache_shape():
+    row = json.loads((Path(__file__).parents[1] / "fixtures/response.json").read_text(encoding="utf8"))
+    quote = row["mentions"][0]["claims"][1]["quote"]
+    old = dict(row["mentions"][0]["claims"][1])
+    old["value"] = old["person"]
+    old.pop("person")
+    result = llm.validate(json.dumps({"mentions": [{"name": "Лев Тестов", "quote": quote,
+                                                     "claims": [old]}]}), quote, quote)
+    claim = result.mentions[0].claims[0]
+    assert claim.person == "Ян Пробин"
+    assert claim.value == "коллеги"
+
+
+def test_relation_requires_both_people_and_explicit_relation():
+    case = json.loads((Path(__file__).parents[1] / "fixtures/validation_cases.json").read_text(encoding="utf8"))["unproven_colleague"]
+    quote = case["quote"]
+    raw = {"mentions": [{"name": case["subject"], "quote": quote, "claims": [
+        {"kind": "colleague", "value": case["value"], "person": case["person"], "quote": quote}]}]}
+    result = llm.validate(json.dumps(raw), quote, quote)
+    assert result.mentions[0].claims == []
+    assert result.issues[0]["reason"] == "unsupported_relation"
+
+
 def test_long_and_irrelevant(env):
     text = "Сведения о погоде.\n" * 350 + DOC["text"]
     parts = llm.fragments(text)

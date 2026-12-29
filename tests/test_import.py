@@ -3,12 +3,13 @@ from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import select
 from fastapi.testclient import TestClient
 
 from backend import config, llm
 from backend.api import create_app
 from backend.db import database
-from backend.models import Document
+from backend.models import Document, Mention
 from backend.schemas import Publication
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -50,12 +51,19 @@ def test_card_and_reimport(env):
     assert upload(client, DOC)["processed"] == 1
     assert upload(client, DOC)["skipped"] == 1
     assert stub.calls == 1
-    rows = client.get("/mentions/unresolved?name=тестов").json()
-    assert len(rows) == 1
-    card = client.get(f"/mentions/{rows[0]['id']}").json()
+    with factory() as db:
+        mention_id = db.scalar(select(Mention.id))
+    card = client.get(f"/mentions/{mention_id}").json()
     assert card["claims"][0]["company"] == "Макет"
-    assert card["claims"][1]["value"] == "Ян Пробин"
+    assert card["claims"][1]["value"] == "коллеги"
+    assert card["claims"][1]["person"] == "Ян Пробин"
     assert all(c["quote"] in DOC["text"] for c in card["claims"])
+    persons = client.get("/persons?name=Лев%20Тестов").json()
+    assert len(persons) == 1
+    profile = client.get(f"/persons/{persons[0]['id']}").json()
+    link = next(row for row in profile["relations"] if row["kind"] == "colleague")
+    assert link["subject"] == "Лев Тестов" and link["person"] == "Ян Пробин"
+    assert link["quote"] == "Лев Тестов и Ян Пробин — коллеги."
     with factory() as db:
         assert db.get(Document, DOC["id"]).original == DOC
 
@@ -120,13 +128,15 @@ def test_directive(env, monkeypatch):
     monkeypatch.setattr(httpx, "post", fake_post)
     with TestClient(create_app(env[2])) as api:
         assert upload(api, dict(DOC, text=DOC["text"] + "\n" + directive))["processed"] == 1
-        assert len(api.get("/mentions/unresolved").json()) == 1
+        assert len(api.get("/persons?name=Лев%20Тестов").json()) == 1
 
 
 def test_collision(env):
     client, _, _ = env
     assert upload(client, DOC, dict(DOC, id="second"))["processed"] == 2
-    assert len(client.get("/mentions/unresolved").json()) == 2
+    people = client.get("/persons?name=Лев%20Тестов").json()
+    assert len(people) == 1
+    assert len(client.get(f"/persons/{people[0]['id']}").json()["mentions"]) == 2
 
 
 def test_dataset():

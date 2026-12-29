@@ -100,3 +100,23 @@ def test_employer_year_alone(app):
     add(factory, "b", "Илья Петров", "тренер", extra="1980 года рождения")
     assert client.get("/persons").json() == []
     assert len(client.get("/mentions/unresolved").json()) == 2
+
+
+def test_unique_engineer_signature_can_seed_provisional_card(app):
+    import json
+    from pathlib import Path
+
+    client, factory = app
+    row = json.loads((Path(__file__).parents[1] / "fixtures/publications.json").read_text(encoding="utf8"))[0]
+    entry = json.loads((Path(__file__).parents[1] / "fixtures/response.json").read_text(encoding="utf8"))["mentions"][0]
+    quote = entry["quote"]
+    with factory() as db:
+        doc = Document(id=row["id"], original=row, status="done")
+        claim = Claim(**entry["claims"][0])
+        db.add(Mention(document=doc, name=entry["name"], quote=quote, claims=[claim]))
+        db.commit()
+        resolve(db)
+    people = client.get("/persons?name=" + entry["name"]).json()
+    assert len(people) == 1
+    card = client.get(f"/persons/{people[0]['id']}").json()
+    assert card["mentions"][0]["confidence"] == "provisional"

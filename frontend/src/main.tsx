@@ -24,7 +24,7 @@ function useApi<T>(path: string): { data?: T, error?: string } {
 type Person = {id:number, name:string, signs:string[], reason?:string}
 type Origin = {id:string, title:string, source:string, published_at:string|null, url:string}
 type Fact = {
-  kind:string, value:string, company:string|null, period:string|null, document_id:string,
+  kind:string, value:string, person:string|null, company:string|null, period:string|null, document_id:string,
   url:string, source:string, published_at:string|null, reliability:string, reasons:string[],
   actuality:string, quote:string, event_year:number|null, independent_sources:string[]
 }
@@ -57,6 +57,7 @@ function FactRow({fact,docs,open=false}:{fact:Fact,docs:Origin[],open?:boolean})
     <summary>
       <div><small>{labels[fact.kind]}{fact.company && " · " + fact.company}</small>
         <strong>{fact.value}</strong>
+        {fact.person && <small>С участием: {fact.person}</small>}
         {(fact.period || fact.event_year) && <small>{fact.period || "Год события · " + fact.event_year}</small>}
       </div>
       <span className={"rating " + fact.reliability}>{labels[fact.reliability]}</span>

@@ -33,6 +33,7 @@ class Assertion(Record):
     kind: Literal["role", "ownership", "work", "education", "event",
                   "colleague", "coowner", "partner", "manager"]
     value: Text
+    person: Text | None = None
     company: Text | None = None
     period: Text | None = None
     quote: Text

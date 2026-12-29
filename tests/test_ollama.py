@@ -3,7 +3,9 @@ from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import select
 from backend import config, llm
+from backend.models import Mention
 from backend.schemas import Publication
 
 
@@ -64,7 +66,8 @@ def test_combined_replay_on_clean_db(local, monkeypatch, tmp_path):
     monkeypatch.setattr(config, "CACHE_ONLY", True)
     monkeypatch.setattr(config, "REUSE_GROQ", True)
     monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: pytest.fail("unexpected network"))
-    with TestClient(create_app(database(f"sqlite:///{tmp_path}/fresh.db"))) as api:
+    database_factory = database(f"sqlite:///{tmp_path}/fresh.db")
+    with TestClient(create_app(database_factory)) as api:
         def upload():
             return api.post("/import", files={"file": Path("documents.json").read_bytes()}).json()
 
@@ -83,6 +86,11 @@ def test_combined_replay_on_clean_db(local, monkeypatch, tmp_path):
         assert "спасибо Алие" in inflected_match["quote"]
         card = api.get("/mentions/" + str(inflected_match["id"])).json()
         assert card["name"] == "Алие" and card["normalized_name"] == "Алия"
+        with database_factory() as db:
+            p48_mention_id = db.scalar(select(Mention.id).where(Mention.document_id == "p48"))
+        p48 = api.get("/mentions/" + str(p48_mention_id)).json()
+        assert any(claim["value"] == "руководитель" and "руководителем" in claim["quote"]
+                   for claim in p48["claims"])
         origins = {m["extraction"]["provider"] for p in api.get("/persons").json()
                    for m in api.get("/persons/" + str(p["id"])).json()["mentions"]}
         assert origins == {"groq", "ollama"}
