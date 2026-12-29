@@ -1,4 +1,6 @@
 import json
+from datetime import date
+from .evidence import assess
 from contextlib import asynccontextmanager
 from threading import Lock
 
@@ -62,15 +64,15 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
             if not m:
                 raise HTTPException(404, "Упоминание не найдено")
             source = m.document.original
+            claims = [dict(id=c.id, kind=c.kind, value=c.value, company=c.company,
+                           period=c.period, quote=c.quote, document_id=m.document_id, url=source["url"])
+                      for c in m.claims]
+            conflicts = assess(claims, {m.document_id: source}, date.today())
             return {
                 "id": m.id, "name": m.name, "quote": m.quote,
                 "status": m.document.status,
                 "publication": {k: source.get(k) for k in ("id", "title", "url", "source", "published_at")},
-                "claims": [
-                    dict(id=c.id, kind=c.kind, value=c.value, company=c.company,
-                         period=c.period, quote=c.quote, document_id=m.document_id)
-                    for c in m.claims
-                ],
+                "claims": claims, "conflicts": conflicts,
             }
 
     @app.get("/persons")

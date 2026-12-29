@@ -128,11 +128,11 @@ def resolve(db: Session) -> None:
             seeds.append(m)
 
     groups = []
-    for m in seeds:
+    for m in sorted(seeds, key=lambda n: -sum(bool(v) for v in info[n].values())):
         targets = [g for g in groups if all(matches(m.name, n.name) and evidence(info[m], info[n]) for n in g)]
         if len(targets) == 1:
             targets[0].append(m)
-        else:
+        elif not targets:
             groups.append([m])
 
     db.execute(delete(Resolution))
@@ -140,14 +140,20 @@ def resolve(db: Session) -> None:
     db.execute(delete(Person))
     profiles = {}
     for group in groups:
+        first = info[group[0]]
+        standalone = bool(first["работа"] and (
+            first["роль"] & {"founder", "chief", "direktor", "director"} or first["период"]))
         if len({m.document.original["text"] for m in group}) < 2 and not (
-                info[group[0]]["отчество"] or info[group[0]]["год"] and info[group[0]]["город"]):
+                standalone or first["отчество"] or first["год"] and first["город"]):
             continue
         anchor = min(group, key=lambda n: (tokens(n.name), n.name, n.document_id))
         group.remove(anchor)
         group.insert(0, anchor)
         common = {k: set.intersection(*(info[n][k] for n in group)) for k in info[anchor]}
         keys = ("отчество", "год", "город", "работа", "контакт")
+        # Prefer the common professional signature to incidental extra biographical details.
+        if common["работа"]:
+            keys = ("работа", "отчество")
         signature = [tokens(anchor.name), [(k, sorted(common[k])) for k in keys if common[k]]]
         pid = int(hashlib.sha256(repr(signature).encode()).hexdigest()[:13], 16)
         if pid in profiles:
@@ -174,6 +180,13 @@ def resolve(db: Session) -> None:
         why = "Несколько кандидатов" if strong else "Недостаточно доказательств"
         if m.person_id:
             why = next(c["reason"] for c in candidates if c["id"] == m.person_id)
+        confidence = "unresolved"
+        if m.person_id:
+            if len({n.document.original["text"] for n in profiles[m.person_id]}) == 1:
+                confidence = "provisional"
+                why = "Одно самостоятельное свидетельство: " + why
+            else:
+                confidence = "high"
         db.add(Resolution(mention_id=m.id, explanation=dict(reason=why, candidates=candidates,
-                          confidence="high" if m.person_id else "unresolved")))
+                          confidence=confidence)))
     db.commit()

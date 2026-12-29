@@ -1,4 +1,7 @@
+from datetime import date
+
 from sqlalchemy import select
+from .evidence import assess
 from sqlalchemy.orm import Session
 
 from .models import Mention, Person, Resolution
@@ -21,8 +24,10 @@ def profile(db: Session, person: Person) -> dict:
                       .order_by(Mention.document_id, Mention.name))
     evidence = []
     links = []
+    documents = {}
     for m in rows:
         publication = m.document.original
+        documents[m.document_id] = publication
         evidence.append(dict(name=m.name, quote=m.quote, document_id=m.document_id,
                              source=publication["source"], title=publication["title"],
                              url=publication["url"], published_at=publication.get("published_at"),
@@ -30,6 +35,7 @@ def profile(db: Session, person: Person) -> dict:
         for c in m.claims:
             links.append(dict(kind=c.kind, value=c.value, company=employer(c), period=c.period,
                               document_id=m.document_id, quote=c.quote, reliability=None, url=publication["url"]))
-    return dict(id=person.id, name=person.name, mentions=evidence,
+    conflicts = assess(links, documents, date.today())
+    return dict(conflicts=conflicts, id=person.id, name=person.name, mentions=evidence,
                 facts=[c for c in links if c["kind"] not in REL],
                 relations=[c for c in links if c["kind"] in REL or c["company"]])
