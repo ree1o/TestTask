@@ -212,6 +212,25 @@ def check_claim(name: str, claim: Assertion, text: str, safe: str) -> None:
             raise ExtractionError("ambiguous_subject")
 
 
+def literal_name(name: str, quote: str) -> str | None:
+    """Resolve a unique surface form without changing any evidence."""
+    if re.search(r"(?<!\w)" + re.escape(name) + r"(?:пен|мен|бен)?(?!\w)", quote):
+        return name
+    variants = []
+    for word in name.split():
+        if len(word) < 3:
+            return None
+        endings = {"ия": ["ии", "ию", "ией", "ие"], "ов": ["ова", "ову", "овым"],
+                   "ев": ["ева", "еву", "евым"], "ин": ["ина", "ину", "иным"]}
+        forms = [word]
+        for suffix, replacements in endings.items():
+            if word.endswith(suffix):
+                forms.extend(word[:-len(suffix)] + ending for ending in replacements)
+        variants.append("(?:" + "|".join(map(re.escape, forms)) + ")")
+    found = set(re.findall(r"(?<!\w)" + " ".join(variants) + r"(?!\w)", quote))
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def validate(raw: str, text: str, safe: str) -> Checked:
     data = json.loads(raw)
     if not isinstance(data, dict) or set(data) != {"mentions"} or not isinstance(data["mentions"], list):
@@ -223,13 +242,18 @@ def validate(raw: str, text: str, safe: str) -> Checked:
             if not isinstance(claims, list):
                 raise ExtractionError("invalid_mention")
             entry = Entry.model_validate({**item, "claims": []})
+            surface = literal_name(entry.name, entry.quote)
             if (entry.quote not in text or entry.quote not in safe or
-                    entry.name not in entry.quote or BLOCKED.search(entry.quote)):
+                    not surface or BLOCKED.search(entry.quote)):
                 raise ExtractionError("invalid_mention")
         except (ValidationError, ExtractionError):
             result.issues.append(dict(mention=i, reason="invalid_mention",
                                       count=len(claims) if isinstance(claims, list) else 0))
             continue
+        if surface != entry.name:
+            result.issues.append(dict(mention=i, reason="inflected_name", count=0,
+                                      model_name=entry.name, surface=surface))
+            entry.name = surface
         for j, obj in enumerate(claims):
             try:
                 claim = Assertion.model_validate(obj)

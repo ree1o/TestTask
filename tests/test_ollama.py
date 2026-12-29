@@ -69,10 +69,20 @@ def test_combined_replay_on_clean_db(local, monkeypatch, tmp_path):
             return api.post("/import", files={"file": Path("documents.json").read_bytes()}).json()
 
         first = upload()
-        assert first["processed"] + first["partial"] == 48
-        assert first["failed"] == 1
-        assert upload()["skipped"] == 48
+        assert first["processed"] + first["partial"] == 49
+        assert first["failed"] == 0
+        assert upload()["skipped"] == 49
         assert api.get("/mentions/1").json()["extraction"]["provider"] == "groq"
+        assert api.get("/corpus").json() == {
+            "total": 49, "done": first["processed"], "partial": first["partial"], "failed": 0
+        }
+        # Search normalization must not rewrite the original surface form or its quote.
+        inflected = api.get("/mentions/unresolved", params={"name": "Алия"}).json()
+        inflected_match = next(row for row in inflected
+                               if row["name"] == "Алие" and row["normalized_name"] == "Алия")
+        assert "спасибо Алие" in inflected_match["quote"]
+        card = api.get("/mentions/" + str(inflected_match["id"])).json()
+        assert card["name"] == "Алие" and card["normalized_name"] == "Алия"
         origins = {m["extraction"]["provider"] for p in api.get("/persons").json()
                    for m in api.get("/persons/" + str(p["id"])).json()["mentions"]}
         assert origins == {"groq", "ollama"}
