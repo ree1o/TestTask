@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import time
+from threading import Lock
 from typing import Protocol
 from uuid import uuid4
 
@@ -65,12 +66,38 @@ for field in ("company", "period"):
     fields["required"].remove(field)
 
 
+GROQ_URL = "https://api.groq.com/openai/v1"
+LOCAL_URL = "http://localhost:11434/v1"
+PILOT_PROMPT = PROMPT + " /no_think"
+LOCAL_PROMPT = PROMPT + """
+Use exactly one mention per person. For both mention.quote and claim.quote copy the
+full original sentence containing that name, without any change, including punctuation.
+Extract roles even for verbs like 'руководил' (role, value 'руководил', not manager).
+Never paraphrase. Omit statements without an explicit person name.
+Example input: Иван Тестов, директор «Пример», выступил.
+Example output: {"mentions":[{"name":"Иван Тестов","quote":"Иван Тестов, директор «Пример», выступил.","claims":[{"kind":"role","value":"директор","quote":"Иван Тестов, директор «Пример», выступил."}]}]}
+ /no_think"""
+REPAIR_PROMPT = PROMPT + """
+Only include a named person with a directly stated professional fact in the same sentence.
+Copy the complete original sentence for both quotes. If no such sentence exists return
+{"mentions":[]}. Never invent a role for a person being thanked. /no_think"""
+LOCAL_LOCK = Lock()
+
+
+def local() -> bool:
+    return config.PROVIDER == "ollama" or (
+        config.PROVIDER == "auto" and config.BASE_URL == LOCAL_URL)
+
+
 class ChatProvider:
     tokens = 0
     next_call = 0.0
 
     def complete(self, text: str) -> str:
-        if config.CACHE_ONLY or not config.KEY or not config.MODEL:
+        return self.request(text, LOCAL_PROMPT)
+
+    def request(self, text: str, prompt: str) -> str:
+        if config.CACHE_ONLY or (not local() and not config.KEY) or not config.MODEL:
             raise ExtractionError("cache_miss")
         payload = {
             "model": config.MODEL,
@@ -80,20 +107,28 @@ class ChatProvider:
                 {"role": "user", "content": json.dumps({"text": text}, ensure_ascii=False)},
             ],
         }
-        if config.BASE_URL == "https://api.groq.com/openai/v1":
+        if local() or config.BASE_URL == GROQ_URL:
             payload["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "extraction", "strict": True, "schema": COMPACT}}
+            payload["messages"][0]["content"] = prompt if local() else PROMPT
+        if local():
+            if config.BASE_URL == GROQ_URL:
+                raise ExtractionError("invalid_local_url")
+            payload.update(temperature=0.1, reasoning_effort="none", max_tokens=1536)
+        elif config.BASE_URL == GROQ_URL:
             payload["reasoning_effort"] = "low"
-            payload["messages"][0]["content"] = PROMPT
             wait = self.next_call - time.monotonic()
             if wait > 60:
                 raise ExtractionError("rate_limit")
             time.sleep(max(0, wait))
             self.next_call = time.monotonic() + 14
-        response = httpx.post(
-            f"{config.BASE_URL}/chat/completions", json=payload, timeout=45,
-            headers={"Authorization": f"Bearer {config.KEY}"},
-        )
+        url = f"{config.BASE_URL}/chat/completions"
+        if local():
+            with LOCAL_LOCK:
+                response = httpx.post(url, json=payload, timeout=180, trust_env=False)
+        else:
+            response = httpx.post(url, json=payload, timeout=45,
+                                  headers={"Authorization": f"Bearer {config.KEY}"})
         if response.status_code == 429:
             delay = response.headers.get("Retry-After", "60")
             seconds = float(delay) if delay.replace(".", "", 1).isdigit() else 60
@@ -105,6 +140,13 @@ class ChatProvider:
         self.tokens += response.json().get("usage", {}).get("total_tokens", 0)
         choice = response.json()["choices"][0]
         if choice.get("finish_reason") != "stop":
+            if local():
+                # Never use truncated JSON as a completed response.
+                archive = config.CACHE / "incomplete"
+                archive.mkdir(parents=True, exist_ok=True)
+                (archive / f"{uuid4().hex}.json").write_text(json.dumps(dict(
+                    model=config.MODEL, prompt="ollama-v3" if prompt == REPAIR_PROMPT else "ollama-v2", schema=digest([COMPACT]),
+                    fragment=digest([text]), choice=choice), ensure_ascii=False), encoding="utf8")
             raise ExtractionError("incomplete_response")
         return choice["message"]["content"]
 
@@ -202,27 +244,35 @@ def validate(raw: str, text: str, safe: str) -> Checked:
     return result
 
 
-def fragments(text: str) -> list[str]:
+def fragments(text: str, limit: int = 2200) -> list[str]:
     parts = []
     current = ""
     for line in text.splitlines(keepends=True):
-        if len(line) > 2200:
+        if len(line) > limit:
             if current:
                 parts.append(current)
                 current = ""
-            while len(line) > 2200:
-                end = line.rfind(". ", 0, 2200) + 1
+            while len(line) > limit:
+                end = line.rfind(". ", 0, limit) + 1
                 if end <= 1:
-                    end = 2200
+                    end = limit
                 parts.append(line[:end])
                 line = line[end:]
-        if current and len(current) + len(line) > 2200:
+        if current and len(current) + len(line) > limit:
             parts.append(current)
             current = ""
         current += line
     if current:
         parts.append(current)
     return parts
+
+
+class Repair:
+    def __init__(self, provider: ChatProvider):
+        self.provider = provider
+
+    def complete(self, text: str) -> str:
+        return self.provider.request(text, REPAIR_PROMPT)
 
 
 def fetch(path, provider: Provider, safe: str) -> str:
@@ -250,34 +300,102 @@ def fetch(path, provider: Provider, safe: str) -> str:
     return raw
 
 
+def provenance(key: str | None) -> dict | None:
+    if not key or not re.fullmatch("[a-f0-9]{64}", key):
+        return None
+    path = config.CACHE / "metadata" / f"{key}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def save_metadata(key: str, url: str, model: str, version: str, schema: dict, parts=None) -> None:
+    path = config.CACHE / "metadata" / f"{key}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    schema_path = config.CACHE / "schemas" / f"{digest([schema])}.json"
+    if not schema_path.exists():
+        schema_path.parent.mkdir(parents=True, exist_ok=True)
+        schema_tmp = schema_path.with_suffix(f".{uuid4().hex}.tmp")
+        schema_tmp.write_text(json.dumps(schema, indent=2), encoding="utf8", newline="")
+        schema_tmp.replace(schema_path)
+    if path.exists():
+        return
+    value = dict(model=model, provider="ollama" if url != GROQ_URL and local() else
+                 "groq" if url == GROQ_URL else "openai-compatible",
+                 prompt=version, schema=digest([schema]), fragments=parts or [])
+    tmp = path.with_suffix(f".{uuid4().hex}.tmp")
+    tmp.write_text(json.dumps(value, indent=2), encoding="utf8", newline="")
+    tmp.replace(path)
+
+
 def digest(parts: list) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def extract(doc: Publication, provider: Provider) -> tuple[str, Checked]:
+    if local() and config.REUSE_GROQ and isinstance(provider, ChatProvider):
+        try:
+            return read_document(doc, provider, GROQ_URL, "openai/gpt-oss-120b", True)
+        except ExtractionError as exc:
+            if str(exc) != "cache_miss":
+                raise
+    return read_document(doc, provider, config.BASE_URL, config.MODEL, config.CACHE_ONLY)
+
+
+def read_document(doc, provider, url, model, offline):
+
     safe = "".join(line for line in doc.text.splitlines(keepends=True) if not BLOCKED.search(line))
-    source = [SCHEMA, config.BASE_URL, config.MODEL]
+    source = [SCHEMA, url, model]
     legacy = digest(["v2", *source, SYSTEM, doc.text])
     if len(doc.text) > 2500:
         legacy = hashlib.sha256(("long-v1" + legacy).encode()).hexdigest()
-    groq = isinstance(provider, ChatProvider) and config.BASE_URL == "https://api.groq.com/openai/v1"
+    groq = isinstance(provider, ChatProvider) and url == GROQ_URL
     if groq:
-        for key in (digest(["v3", *source, STRICT_PROMPT, doc.text]), legacy):
+        for version, key in (("v3", digest(["v3", *source, STRICT_PROMPT, doc.text])), ("v2", legacy)):
             path = config.CACHE / f"{key}.json"
             if path.exists():
+                if config.INDEX_CACHE:
+                    save_metadata(key, url, model, version, COMPACT if version == "v3" else SCHEMA)
                 return key, validate(path.read_bytes().decode(), doc.text, safe)
 
-    parts = fragments(safe) if groq else [safe]
+    ollama = local() and not groq and isinstance(provider, ChatProvider)
+    parts = fragments(safe) if groq or ollama else [safe]
+    if ollama and len(parts) > 1 and any(
+            not (config.CACHE / (digest(["ollama-v2", url, model, LOCAL_PROMPT, COMPACT, doc.text, part]) + ".json")).exists()
+            for part in parts):
+        # A list can produce many more output tokens than prose of the same size.
+        parts = [chunk for part in parts for chunk in (fragments(part, 850)
+                 if len(part) > 1500 and part.count("\n") >= 15 else [part])]
     result = Checked(mentions=[])
     keys = []
     for index, part in enumerate(parts):
-        key = digest(["v4", config.BASE_URL, config.MODEL, PROMPT if groq else SYSTEM,
-                      COMPACT if groq else SCHEMA, doc.text, part])
+        key = digest(["ollama-v2" if ollama else "v4", url, model, LOCAL_PROMPT if ollama else PROMPT if groq else SYSTEM,
+                      COMPACT if groq or ollama else SCHEMA, doc.text, part])
         keys.append(key)
         path = config.CACHE / f"{key}.json"
         try:
+            if offline and not path.exists():
+                raise ExtractionError("cache_miss")
             raw = path.read_bytes().decode() if path.exists() else fetch(path, provider, part)
-            checked = validate(raw, doc.text, part)
+            if isinstance(provider, ChatProvider) and (not offline or config.INDEX_CACHE):
+                save_metadata(key, url, model, "ollama-v2" if ollama else "v4",
+                              COMPACT if groq or ollama else SCHEMA)
+            try:
+                checked = validate(raw, doc.text, part)
+            except ExtractionError:
+                if not ollama or len(parts) != 1:
+                    raise
+                # A rejected answer remains intact, and the retry has a distinct contract.
+                retry = digest(["ollama-v3", url, model, REPAIR_PROMPT, COMPACT, doc.text, part])
+                alternative = config.CACHE / f"{retry}.json"
+                if not alternative.exists():
+                    if offline:
+                        raise
+                    fetch(alternative, Repair(provider), part)
+                if not offline or config.INDEX_CACHE:
+                    save_metadata(retry, url, model, "ollama-v3", COMPACT)
+                checked = validate(alternative.read_bytes().decode(), doc.text, part)
+                keys[-1] = retry
             result.mentions.extend(checked.mentions)
             result.issues.extend(dict(issue, fragment=index) for issue in checked.issues)
         except (ValueError, ExtractionError) as exc:
@@ -287,4 +405,7 @@ def extract(doc: Publication, provider: Provider) -> tuple[str, Checked]:
             result.issues.append(dict(fragment=index, reason=reason, count=0))
     if result.issues and not result.mentions:
         raise ExtractionError(json.dumps(result.issues))
-    return digest(keys) if len(keys) != 1 else keys[0], result
+    key = digest(keys) if len(keys) != 1 else keys[0]
+    if len(keys) > 1 and (not offline or config.INDEX_CACHE):
+        save_metadata(key, url, model, "ollama-v2" if ollama else "v4", COMPACT, keys)
+    return key, result

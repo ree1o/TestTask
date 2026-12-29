@@ -1,0 +1,78 @@
+﻿import json
+from pathlib import Path
+
+import httpx
+import pytest
+from backend import config, llm
+from backend.schemas import Publication
+
+
+@pytest.fixture
+def local(monkeypatch):
+    monkeypatch.setattr(config, "PROVIDER", "ollama")
+    monkeypatch.setattr(config, "MODEL", "qwen3.5:4b")
+    monkeypatch.setattr(config, "KEY", "")
+    monkeypatch.setattr(config, "BASE_URL", llm.LOCAL_URL)
+    monkeypatch.setattr(config, "CACHE_ONLY", False)
+    monkeypatch.setattr(config, "REUSE_GROQ", False)
+
+
+def test_local_contract(local, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CACHE", tmp_path)
+    doc = Publication.model_validate(json.loads(Path("fixtures/publications.json").read_text(encoding="utf8"))[0])
+
+    def post(url, **kwargs):
+        assert url == "http://localhost:11434/v1/chat/completions"
+        assert "headers" not in kwargs
+        body = kwargs["json"]
+        assert body["temperature"] <= .2
+        assert body["reasoning_effort"] == "none"
+        assert body["response_format"]["json_schema"]["strict"]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [
+            {"finish_reason": "stop", "message": {"content": '{"mentions":[]}'}}]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    key, _ = llm.extract(doc, llm.ChatProvider())
+    assert llm.provenance(key)["model"] == config.MODEL
+    monkeypatch.setattr(config, "CACHE_ONLY", True)
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: pytest.fail("network"))
+    assert llm.extract(doc, llm.ChatProvider())[0] == key
+    monkeypatch.setattr(config, "MODEL", "other")
+    with pytest.raises(llm.ExtractionError, match="cache_miss"):
+        llm.extract(doc, llm.ChatProvider())
+
+
+def test_groq_precedence(local, monkeypatch):
+    monkeypatch.setattr(config, "CACHE", Path("responses"))
+    monkeypatch.setattr(config, "CACHE_ONLY", True)
+    monkeypatch.setattr(config, "REUSE_GROQ", True)
+    doc = Publication.model_validate(json.loads(Path("documents.json").read_text(encoding="utf8"))[2])
+    provider = llm.ChatProvider()
+    key, _ = llm.extract(doc, provider)
+    assert llm.provenance(key)["provider"] == "groq"
+    monkeypatch.setattr(config, "REUSE_GROQ", False)
+    other, _ = llm.extract(doc, provider)
+    assert other != key and llm.provenance(other)["provider"] == "ollama"
+
+
+def test_combined_replay_on_clean_db(local, monkeypatch, tmp_path):
+    from backend.api import create_app
+    from backend.db import database
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(config, "CACHE", Path("responses"))
+    monkeypatch.setattr(config, "CACHE_ONLY", True)
+    monkeypatch.setattr(config, "REUSE_GROQ", True)
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: pytest.fail("unexpected network"))
+    with TestClient(create_app(database(f"sqlite:///{tmp_path}/fresh.db"))) as api:
+        def upload():
+            return api.post("/import", files={"file": Path("documents.json").read_bytes()}).json()
+
+        first = upload()
+        assert first["processed"] + first["partial"] == 48
+        assert first["failed"] == 1
+        assert upload()["skipped"] == 48
+        assert api.get("/mentions/1").json()["extraction"]["provider"] == "groq"
+        origins = {m["extraction"]["provider"] for p in api.get("/persons").json()
+                   for m in api.get("/persons/" + str(p["id"])).json()["mentions"]}
+        assert origins == {"groq", "ollama"}

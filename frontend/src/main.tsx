@@ -59,7 +59,7 @@ type Person = { id: number, name: string, signs: string[], reason?: string }
 type Profile = {
   conflicts: Array<{reason: string, versions: Card["claims"]}>
   name: string
-  mentions: Array<{ document_id: string, quote: string, reason: string, url: string, title: string }>
+  mentions: Array<{ extraction?: {provider: string, model: string, prompt: string} | null, document_id: string, quote: string, reason: string, url: string, title: string }>
   facts: Card["claims"]
   relations: Card["claims"]
 }
@@ -84,6 +84,7 @@ function ProfileView({id}: {id: number}) {
     {data.mentions.map((m, i) => <section key={i}>
       <a href={m.url} target="_blank" rel="noreferrer">{m.document_id} · {m.title}</a>
       <small>Основание привязки — {m.reason}</small>
+      {m.extraction && <small>{m.extraction.provider} · {m.extraction.model} · {m.extraction.prompt}</small>}
       <blockquote>{m.quote}</blockquote>
     </section>)}
     {data.conflicts.map((pair, index) => <section key={index}>

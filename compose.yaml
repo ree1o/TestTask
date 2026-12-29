@@ -5,9 +5,11 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_REUSE_GROQ: ${LLM_REUSE_GROQ:-false}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-${LLM_BASE_URL:-https://api.openai.com/v1}}
       LLM_CACHE_ONLY: ${LLM_CACHE_ONLY:-false}
       CACHE_DIR: /app/responses
     ports: ["127.0.0.1:8000:8000"]

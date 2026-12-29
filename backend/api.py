@@ -1,6 +1,7 @@
 import json
 from datetime import date
 from .evidence import assess
+from .llm import provenance
 from contextlib import asynccontextmanager
 from threading import Lock
 
@@ -70,7 +71,7 @@ def create_app(factory=sessions, provider: Provider | None = None) -> FastAPI:
             conflicts = assess(claims, {m.document_id: source}, date.today())
             return {
                 "id": m.id, "name": m.name, "quote": m.quote,
-                "status": m.document.status,
+                "status": m.document.status, "extraction": provenance(m.document.cache_key),
                 "publication": {k: source.get(k) for k in ("id", "title", "url", "source", "published_at")},
                 "claims": claims, "conflicts": conflicts,
             }
