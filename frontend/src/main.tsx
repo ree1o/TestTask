@@ -2,7 +2,7 @@
 import { createRoot } from "react-dom/client"
 import "./style.css"
 
-type Mention = { id: number, name: string, source: string, quote: string }
+type Mention = { id: number, name: string, source: string, quote: string, reason: string, candidates: Person[] }
 const kinds = {
   role: "Должность", ownership: "Владение", work: "Работа", education: "Образование",
   event: "Событие", colleague: "Коллега", coowner: "Совладелец", partner: "Партнёр", manager: "Руководитель"
@@ -12,7 +12,7 @@ type Card = {
   quote: string
   publication: {id: string, title: string, url: string, source: string, published_at: string | null}
   claims: Array<{
-    id: number, kind: keyof typeof kinds, value: string,
+    document_id: string, url: string, id: number, kind: keyof typeof kinds, value: string,
     company: string | null, period: string | null, quote: string
   }>
 }
@@ -55,26 +55,59 @@ function Details({id}: {id: number}) {
   </article>
 }
 
+type Person = { id: number, name: string, signs: string[], reason?: string }
+type Profile = {
+  name: string
+  mentions: Array<{ document_id: string, quote: string, reason: string, url: string, title: string }>
+  facts: Card["claims"]
+  relations: Card["claims"]
+}
+
+function ProfileView({id}: {id: number}) {
+  const {data, error} = useApi<Profile>("/persons/" + id)
+  if (!data) return <p>{error || "Загрузка…"}</p>
+  return <article><h2>{data.name}</h2>
+    {data.mentions.map((m, i) => <section key={i}>
+      <a href={m.url} target="_blank" rel="noreferrer">{m.document_id} · {m.title}</a>
+      <small>Основание привязки — {m.reason}</small>
+      <blockquote>{m.quote}</blockquote>
+    </section>)}
+    <h3>Сведения из публикаций</h3>
+    {data.facts.map((c,i) => <section key={i}>{kinds[c.kind]} · {c.value}
+      <details><summary>{c.document_id}</summary>{c.quote}</details></section>)}
+    <h3>Связи</h3>
+    {data.relations.map((c,i) => <section key={i}>
+      {[kinds[c.kind], c.company, c.value, c.period].filter(Boolean).join(" · ")}
+      <small><a href={c.url}>{c.document_id}</a></small><blockquote>{c.quote}</blockquote>
+    </section>)}
+  </article>
+}
+
 function App() {
   const [name, setName] = useState("")
   const [selected, select] = useState<number>()
-  const {data, error} = useApi<Mention[]>("/mentions/unresolved?name=" + encodeURIComponent(name))
+  const [pending, setPending] = useState(false)
+  const path = pending ? "/mentions/unresolved" : "/persons"
+  const {data, error} = useApi<Array<Person & Mention>>(path + "?name=" + encodeURIComponent(name))
   const current = data?.find(m => m.id === selected) || data?.[0]
   return <main>
-    <header><h1>Указатель публикаций</h1>
-      <p>Каждая запись относится к одной публикации. Личность и достоверность сведений ещё проверяются.</p>
+    <header><h1>Люди в публикациях</h1>
+      <button aria-pressed={!pending} onClick={() => {setPending(false); select(undefined)}}>Люди</button>
+      <button aria-pressed={pending} onClick={() => {setPending(true); select(undefined)}}>Неопределённые упоминания</button>
     </header>
     <div className="reader">
       <aside>
         <input type="search" aria-label="Поиск по имени" placeholder="Имя или фамилия"
           value={name} onChange={e => setName(e.target.value)} />
         {!data && <p role="status">{error || "Загрузка…"}</p>}
-        {data?.length === 0 && <p>{name ? "Совпадений нет. Попробуйте часть фамилии." : "Упоминаний пока нет. Загрузите публикации через API."}</p>}
+        {data?.length === 0 && <p>Совпадений нет</p>}
         <nav>{data?.map(m => <button key={m.id} aria-pressed={current?.id === m.id}
-          onClick={() => select(m.id)}>{m.name}<small>{m.source}</small>
-          <span>{m.quote}</span></button>)}</nav>
+          onClick={() => select(m.id)}>{m.name}<small>{pending ? m.source : m.signs.join(" · ")}</small>
+          {pending && <span>{m.quote}</span>}</button>)}</nav>
       </aside>
-      {current && <Details id={current.id} />}
+      {current && (pending ? <div><p>{current.reason}</p>
+        {current.candidates.map(c => <p key={c.id}>{c.name} · {c.signs.join(", ")} · {c.reason}</p>)}
+        <Details id={current.id} /></div> : <ProfileView id={current.id} />)}
     </div>
   </main>
 }
