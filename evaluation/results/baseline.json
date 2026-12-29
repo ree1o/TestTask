@@ -1,0 +1,82 @@
+{
+  "baseline_id": "strict-v1",
+  "service_commit": "d1d06d9c24dd0e0f319f825ddf6cf2fef8a38b91",
+  "scorer_sha256": "27958077ab10f09e4479cb947cb126856a4e21f5eb9988854792ab61fd45acd9",
+  "annotations_sha256": "72957cae35f6b0daabffdbb9dab26c28e928c413a4847d3c38b5cbba7a5b157a",
+  "source": "Fresh SQLite replay from the committed response cache; no model/API calls.",
+  "corpus_replay": {
+    "documents": 49,
+    "complete": 30,
+    "partial": 19,
+    "failed": 0
+  },
+  "evaluation": {
+    "completed_documents": 14,
+    "total_template_documents": 18,
+    "document_ids": [
+      "p06",
+      "p07",
+      "p08",
+      "p09",
+      "p13",
+      "p15",
+      "p18",
+      "p20",
+      "p25",
+      "p31",
+      "p35",
+      "p43",
+      "p48",
+      "p49"
+    ],
+    "fact_matching": "Exact kind, normalized value, company, period, and actuality. Text normalization: NFKC, casefold, map U+0451 to U+0435, whitespace collapse, trim edge punctuation. No semantic aliases.",
+    "relation_matching": "Exact relation kind and participant identity when labeled, otherwise literal participant name; company and period must agree.",
+    "mention_matching": "Normalized literal surface name plus exact/overlapping/nearest source quote span; each extracted mention can pair once.",
+    "unreviewed_documents": [
+      "p01",
+      "p28",
+      "p37",
+      "p40"
+    ]
+  },
+  "facts": {
+    "expected": 65,
+    "extracted": 24,
+    "tp": 1,
+    "fp": 23,
+    "fn": 64,
+    "precision": 0.041666666666666664,
+    "recall": 0.015384615384615385,
+    "f1": 0.02247191011235955
+  },
+  "relations": {
+    "expected": 7,
+    "extracted": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 7,
+    "precision": null,
+    "recall": 0.0,
+    "f1": 0.0
+  },
+  "mention_detection": {
+    "tp": 24,
+    "fp": 0,
+    "fn": 3,
+    "precision": 1.0,
+    "recall": 0.8888888888888888,
+    "f1": 0.9411764705882353
+  },
+  "identity": {
+    "expected_identified_mentions": 26,
+    "identified_but_unresolved": 18,
+    "false_merge_pairs": 0,
+    "false_split_pairs": 0
+  },
+  "unresolved_mentions": {
+    "expected_ambiguous": 1,
+    "correctly_unresolved": 1,
+    "missing_expected_mentions": 3,
+    "extracted_unresolved_mentions": 16
+  }
+}

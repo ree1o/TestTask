@@ -37,7 +37,7 @@ The expected document shape is:
 
 This is a format example only; it is not a label for any publication. `selection_tags` remain untouched. Copy it into an entry only after human review.
 
-Leave arrays empty only when the fully reviewed source has no item of that kind. Add annotator notes for uncertainty, not speculative facts. The checker rejects nonliteral annotated quotes and unknown IDs.
+Leave arrays empty only when the fully reviewed source has no item of that kind. Add annotator notes for uncertainty, not speculative facts. The checker rejects nonliteral annotated quotes and unknown IDs. Gold fact and relation kinds may be more specific than the service schema; they stay unchanged and are compared literally, so unsupported service distinctions become misses. A fact quote must be an exact source substring, but may use a pronoun or continue an interview passage without repeating the subject's name; the manually labeled mention supplies the subject link.
 
 ## Run scoring
 
@@ -47,6 +47,6 @@ From the repository root, after importing the corpus to SQLite:
 python -m evaluation.score --annotations evaluation/annotations.json --database data/publications.db
 ```
 
-Only documents marked `complete: true` are scored. Before any complete annotation, metrics are null/zero-scope; no quality numbers are reported. Facts match exactly after Unicode NFKC, casefold, `ё`→`е`, whitespace collapse, and trimming surrounding punctuation. Kind, normalized value, company, period, and manually labeled actuality must agree. Relations additionally compare relation kind and the other participant by annotation identity when available, otherwise by literal name. Quotes are validated as exact source substrings but are not required to be the same selected excerpt when the expected semantic fields match. No fuzzy matching is used.
+Only documents marked `complete: true` are scored. Before any complete annotation, metrics are null/zero-scope; no quality numbers are reported. Mentions are paired by normalized literal name and source-quote location (exact quote first, then overlapping or nearest quote spans), because the annotator and model may choose different excerpts. Facts match exactly after Unicode NFKC, casefold, `ё`→`е`, whitespace collapse, and trimming surrounding punctuation. Kind, normalized value, company, period, and manually labeled actuality must agree. Relations additionally compare relation kind and the other participant by annotation identity when available, otherwise by literal name. Quotes are validated as exact source substrings but are not required to be the same selected excerpt when the expected semantic fields match. No fuzzy matching is used.
 
 The report gives fact and relation precision/recall/F1, missing and extra facts, mention detection, unresolved/over-resolved mentions, and false-merge/false-split pairs among manually identified people. A gold `ambiguous` mention correctly left unresolved is counted separately. False splits require two resolved service IDs; unresolved records are reported separately. Contradictions are recorded for manual qualitative review and are not part of the numeric scorer. Results cover only selected completed publications and do not estimate corpus-wide quality.

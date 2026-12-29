@@ -6,7 +6,7 @@ import json
 import sqlite3
 import unicodedata
 from datetime import date
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,14 +14,24 @@ from backend.cards import biography
 from backend.evidence import timeline
 
 RELATIONS = {"colleague", "coowner", "partner", "manager"}
-FACT_KINDS = {"role", "ownership", "work", "education", "event", "biography"}
+# Human gold labels can be more specific than the service's extraction schema.
+# Keep their original kind so unsupported distinctions count as extraction misses.
+ANNOTATION_RELATION_KINDS = RELATIONS | {
+    "business_partners", "colleagues", "former_supervisor", "consults", "competitors",
+    "same_board", "same_event",
+}
+ANNOTATION_FACT_KINDS = {
+    "role", "ownership", "work", "education", "event", "biography",
+    "achievement", "activity", "affiliation", "birth_place", "birth_year",
+    "employment", "patronymic", "qualification",
+}
 STATUSES = {"identified", "ambiguous", "irrelevant"}
 ACTUALITY = {"current", "historical", "unknown"}
 
 
 def norm(value: str | None) -> str:
     value = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
-    return " ".join(value.split()).strip(" .,:;\t\n")
+    return " ".join(value.split()).strip(" \t\n.,:;\"'«»“”()[]{}")
 
 
 def metrics(expected: Counter, predicted: Counter) -> dict:
@@ -30,7 +40,8 @@ def metrics(expected: Counter, predicted: Counter) -> dict:
     fn = sum((expected - predicted).values())
     precision = tp / (tp + fp) if tp + fp else None
     recall = tp / (tp + fn) if tp + fn else None
-    f1 = 2 * precision * recall / (precision + recall) if precision is not None and recall else None
+    denominator = sum(expected.values()) + sum(predicted.values())
+    f1 = 2 * tp / denominator if denominator else None
     return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "recall": recall, "f1": f1}
 
 
@@ -49,6 +60,34 @@ def relation_key(row: dict, aliases: dict[str, set[str]], expected: bool) -> tup
         possible = aliases.get(normalized, set())
         target = ("identity", next(iter(possible))) if len(possible) == 1 else ("name", normalized)
     return (row["kind"], target, norm(row.get("company")), norm(row.get("period")))
+
+
+def source_span(source: str, quote: str) -> tuple[int, int] | None:
+    start = source.find(quote) if quote else -1
+    return (start, start + len(quote)) if start >= 0 else None
+
+
+def match_mention(gold: dict, candidates: list[dict], source: str) -> dict | None:
+    """Pair by literal name and source location; annotator/model quote windows may differ."""
+    named = [row for row in candidates if norm(row["name"]) == norm(gold["surface"])]
+    if not named:
+        return None
+    exact = [row for row in named if row["quote"] == gold["quote"]]
+    if exact:
+        return exact[0]
+    if len(named) == 1:
+        return named[0]
+    gold_span = source_span(source, gold["quote"])
+
+    def rank(row: dict) -> tuple[int, int]:
+        actual_span = source_span(source, row["quote"])
+        if not gold_span or not actual_span:
+            return (0, -10**12)
+        overlap = max(0, min(gold_span[1], actual_span[1]) - max(gold_span[0], actual_span[0]))
+        distance = abs((gold_span[0] + gold_span[1]) - (actual_span[0] + actual_span[1]))
+        return overlap, -distance
+
+    return max(named, key=rank)
 
 
 def load_database(path: Path) -> tuple[dict[str, dict], dict[str, list[dict]]]:
@@ -106,7 +145,7 @@ def validate_annotation(data: dict, docs: dict[str, dict]) -> list[dict]:
                 errors.append(f"{where}: quote must occur literally in publication text")
             for fact_index, fact in enumerate(mention.get("facts", [])):
                 fact_where = f"{where}.facts[{fact_index}]"
-                if fact.get("kind") not in FACT_KINDS:
+                if fact.get("kind") not in ANNOTATION_FACT_KINDS:
                     errors.append(f"{fact_where}: unknown fact kind")
                 if fact.get("actuality") not in ACTUALITY:
                     errors.append(f"{fact_where}: actuality must be current/historical/unknown")
@@ -114,11 +153,9 @@ def validate_annotation(data: dict, docs: dict[str, dict]) -> list[dict]:
                     errors.append(f"{fact_where}: value is required")
                 if not fact.get("quote") or fact.get("quote") not in source_text:
                     errors.append(f"{fact_where}: quote must occur literally in publication text")
-                elif mention.get("surface") not in fact["quote"]:
-                    errors.append(f"{fact_where}: quote must identify the annotated subject")
             for relation_index, rel in enumerate(mention.get("relations", [])):
                 rel_where = f"{where}.relations[{relation_index}]"
-                if rel.get("kind") not in RELATIONS:
+                if rel.get("kind") not in ANNOTATION_RELATION_KINDS:
                     errors.append(f"{rel_where}: unknown relation kind")
                 if not rel.get("person_name") or rel["person_name"] not in source_text:
                     errors.append(f"{rel_where}: person_name must be a literal name in the publication")
@@ -157,13 +194,11 @@ def evaluate(annotations: dict, docs: dict[str, dict], actual: dict[str, list[di
     for document in selected:
         doc_id = document["document_id"]
         selected_ids.add(doc_id)
-        by_key: dict[tuple[str, str], deque] = defaultdict(deque)
-        for row in actual.get(doc_id, []):
-            by_key[(row["name"], row["quote"])].append(row)
+        candidates = list(actual.get(doc_id, []))
         used_actual: set[int] = set()
         for gold in document.get("mentions", []):
-            key = (gold["surface"], gold["quote"])
-            found = by_key[key].popleft() if by_key[key] else None
+            found = match_mention(gold, [row for row in candidates if row["id"] not in used_actual],
+                                  docs[doc_id]["text"])
             if found:
                 used_actual.add(found["id"])
             expected_found = gold["status"] != "irrelevant"
