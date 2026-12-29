@@ -12,7 +12,7 @@ type Card = {
   quote: string
   publication: {id: string, title: string, url: string, source: string, published_at: string | null}
   claims: Array<{
-    document_id: string, url: string, id: number, kind: keyof typeof kinds, value: string,
+    published_at: string | null, event_year: number | null, reliability: string, reasons: string[], actuality: string, document_id: string, url: string, id: number, kind: keyof typeof kinds, value: string,
     company: string | null, period: string | null, quote: string
   }>
 }
@@ -50,17 +50,31 @@ function Details({id}: {id: number}) {
     {data.claims.map(c => <section key={c.id}>
       <strong>{kinds[c.kind]}</strong>
       <div>{[c.value, c.company, c.period].filter(Boolean).join(" · ")}</div>
-      <details><summary>Цитата из {pub.id}</summary><blockquote>{c.quote}</blockquote></details>
+      <Rating claim={c} /><details><summary>Цитата из {pub.id}</summary><blockquote>{c.quote}</blockquote></details>
     </section>)}
   </article>
 }
 
 type Person = { id: number, name: string, signs: string[], reason?: string }
 type Profile = {
+  conflicts: Array<{reason: string, versions: Card["claims"]}>
   name: string
   mentions: Array<{ document_id: string, quote: string, reason: string, url: string, title: string }>
   facts: Card["claims"]
   relations: Card["claims"]
+}
+
+const labels: Record<string, string> = {
+  confirmed: "Подтверждено", probable: "Вероятно", unverified: "Без подтверждения",
+  disputed: "Оспаривается", historical: "В прошлом", current: "Действует", unknown: "Актуальность неизвестна"
+}
+
+function Rating({claim}: {claim: Card["claims"][number]}) {
+  return <details><summary>{labels[claim.reliability]} · {labels[claim.actuality]}</summary>
+    {claim.reasons.join(". ")}
+    <small>Публикация · {claim.published_at || "Дата неизвестна"}</small>
+    {claim.event_year && <small>Событие · {claim.event_year}</small>}
+    {claim.period && <small>Период · {claim.period}</small>}</details>
 }
 
 function ProfileView({id}: {id: number}) {
@@ -72,13 +86,18 @@ function ProfileView({id}: {id: number}) {
       <small>Основание привязки — {m.reason}</small>
       <blockquote>{m.quote}</blockquote>
     </section>)}
+    {data.conflicts.map((pair, index) => <section key={index}>
+      <h3>{pair.reason}</h3>
+      {pair.versions.map((v,j) => <div key={j}><a href={v.url}>{v.document_id}</a> · {v.value}
+        <blockquote>{v.quote}</blockquote><Rating claim={v}/></div>)}
+    </section>)}
     <h3>Сведения из публикаций</h3>
     {data.facts.map((c,i) => <section key={i}>{kinds[c.kind]} · {c.value}
-      <details><summary>{c.document_id}</summary>{c.quote}</details></section>)}
+      <Rating claim={c} /><details><summary>{c.document_id}</summary>{c.quote}</details></section>)}
     <h3>Связи</h3>
     {data.relations.map((c,i) => <section key={i}>
       {[kinds[c.kind], c.company, c.value, c.period].filter(Boolean).join(" · ")}
-      <small><a href={c.url}>{c.document_id}</a></small><blockquote>{c.quote}</blockquote>
+      <Rating claim={c} /><small><a href={c.url}>{c.document_id}</a></small><blockquote>{c.quote}</blockquote>
     </section>)}
   </article>
 }
