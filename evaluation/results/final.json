@@ -1,0 +1,277 @@
+{
+  "evaluation_id": "manual-v1-post-fixes",
+  "run_date": "2026-12-30",
+  "service_commit": "b7be3ca386e3dc6b39f5c699fc9b3032ea053b5b",
+  "annotations_sha256": "72957cae35f6b0daabffdbb9dab26c28e928c413a4847d3c38b5cbba7a5b157a",
+  "scorer_sha256": "cdb8698fb27824d9ed358b9ca2720650469bf347bf5a14552774de3131065d74",
+  "source": "Fresh SQLite replay from the committed main response cache with --offline. The saved p20/p25/p31 model pilots under responses/pilots/ are excluded. Replay made 0 model/API requests.",
+  "annotation_validation": {
+    "errors": 0,
+    "complete_documents": 14,
+    "template_documents": 18,
+    "complete_ids": [
+      "p06",
+      "p07",
+      "p08",
+      "p09",
+      "p13",
+      "p15",
+      "p18",
+      "p20",
+      "p25",
+      "p31",
+      "p35",
+      "p43",
+      "p48",
+      "p49"
+    ],
+    "not_yet_reviewed_ids": [
+      "p01",
+      "p28",
+      "p37",
+      "p40"
+    ]
+  },
+  "corpus_replay": {
+    "documents": 49,
+    "done": 29,
+    "partial": 20,
+    "failed": 0,
+    "mentions": 108,
+    "resolved_mentions": 7,
+    "unresolved_mentions": 101,
+    "claims": 113,
+    "interpersonal_relation_claims": 1,
+    "person_profiles": 5,
+    "rejected_claims": 31
+  },
+  "evaluation": {
+    "annotated_documents": 14,
+    "not_yet_reviewed_documents": 4,
+    "fact_counts": {
+      "expected": 65,
+      "extracted": 27,
+      "missed": 62,
+      "extra": 24,
+      "tp": 3,
+      "fp": 24,
+      "fn": 62,
+      "precision": 0.1111111111111111,
+      "recall": 0.046153846153846156,
+      "f1": 0.06521739130434782
+    },
+    "semantic_fact_counts": {
+      "expected": 65,
+      "extracted": 27,
+      "tp": 3,
+      "fp": 24,
+      "fn": 62,
+      "precision": 0.1111111111111111,
+      "recall": 0.046153846153846156,
+      "f1": 0.06521739130434782,
+      "rules": "Alias work/employment; director company/director; company director/director; founded company/founder. Keep company, period and actuality exact."
+    },
+    "relation_counts": {
+      "expected": 7,
+      "extracted": 1,
+      "tp": 1,
+      "fp": 0,
+      "fn": 6,
+      "precision": 1.0,
+      "recall": 0.14285714285714285,
+      "f1": 0.25
+    },
+    "relation_kind_and_participant": {
+      "expected": 7,
+      "extracted": 1,
+      "tp": 1,
+      "fp": 0,
+      "fn": 6,
+      "precision": 1.0,
+      "recall": 0.14285714285714285,
+      "f1": 0.25,
+      "note": "Diagnostic only; the strict relation metric also requires company and period to match."
+    },
+    "mention_detection": {
+      "tp": 23,
+      "fp": 0,
+      "fn": 4,
+      "precision": 1.0,
+      "recall": 0.8518518518518519,
+      "f1": 0.92
+    },
+    "identity": {
+      "expected_identified_mentions": 26,
+      "identified_but_unresolved": 21,
+      "false_merge_pairs": 0,
+      "false_split_pairs": 3,
+      "identity_error_pairs_or_mentions": 24
+    },
+    "unresolved_mentions": {
+      "identified_but_unresolved": 21,
+      "missing_expected_mention": 7,
+      "expected": 1,
+      "correctly_unresolved": 1
+    },
+    "extracted_unresolved_mentions": 18,
+    "extra_claims": 24,
+    "scope": "Only complete=true manually annotated documents are scored."
+  },
+  "frozen_baseline": {
+    "baseline_id": "strict-v1",
+    "facts": {
+      "expected": 65,
+      "extracted": 24,
+      "tp": 1,
+      "fp": 23,
+      "fn": 64,
+      "precision": 0.041666666666666664,
+      "recall": 0.015384615384615385,
+      "f1": 0.02247191011235955
+    },
+    "relations": {
+      "expected": 7,
+      "extracted": 0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 7,
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "mention_detection": {
+      "tp": 24,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.8888888888888888,
+      "f1": 0.9411764705882353
+    },
+    "identity": {
+      "expected_identified_mentions": 26,
+      "identified_but_unresolved": 18,
+      "false_merge_pairs": 0,
+      "false_split_pairs": 0
+    }
+  },
+  "target_name_search": {
+    "query": "Тимур Акжелкенов",
+    "candidate_cards": 5,
+    "unresolved_matching_mentions": 20,
+    "cards": [
+      {
+        "documents": [
+          "p15"
+        ],
+        "distinguishing_evidence": [
+          "birth in Karaganda in 1981",
+          "sports master",
+          "coaching activity"
+        ]
+      },
+      {
+        "documents": [
+          "p08"
+        ],
+        "distinguishing_evidence": [
+          "DataKosh trainee and engineer",
+          "birth year 1994"
+        ]
+      },
+      {
+        "documents": [
+          "p13",
+          "p46"
+        ],
+        "distinguishing_evidence": [
+          "StepCargo founder/director",
+          "TransAltyn work",
+          "former supervisor relation"
+        ]
+      },
+      {
+        "documents": [
+          "p18"
+        ],
+        "distinguishing_evidence": [
+          "left StepCargo director post"
+        ]
+      },
+      {
+        "documents": [
+          "p26"
+        ],
+        "distinguishing_evidence": [
+          "independent director"
+        ]
+      }
+    ]
+  },
+  "profile_conflicts_detected": 0,
+  "selective_local_usage": {
+    "model": "qwen3.5:4b",
+    "captured_tokens_total": 24246,
+    "latest_relation_pilots": {
+      "documents": [
+        "p20",
+        "p25",
+        "p31"
+      ],
+      "captured_tokens": 3616,
+      "accepted_relations": 0,
+      "included_in_main_replay": false,
+      "reasons": {
+        "p20": "Model put the subject name in a role participant field; wrong_subject validation rejected it.",
+        "p25": "Model omitted the target mention and a role claim failed literal normalization.",
+        "p31": "Model extracted roles but no relation."
+      },
+      "pilot_replay_mention_detection": {
+        "tp": 18,
+        "fp": 0,
+        "fn": 9,
+        "recall": 0.6666666667,
+        "f1": 0.8
+      },
+      "main_replay_mention_detection": {
+        "tp": 23,
+        "fp": 0,
+        "fn": 4,
+        "recall": 0.8518518519,
+        "f1": 0.92
+      },
+      "change": {
+        "tp_delta": -5,
+        "fn_delta": 5,
+        "accepted_relation_delta": 0
+      }
+    }
+  },
+  "observed_error_examples": [
+    {
+      "document_ids": [
+        "p06",
+        "p07"
+      ],
+      "reason": "The model emitted a director phrase with actuality unknown while the gold record labels a current director; exact fact matching rejects the pair."
+    },
+    {
+      "document_id": "p15",
+      "reason": "The service emitted two broad biography claims; the gold annotation expects five typed birth, qualification, role and activity facts."
+    },
+    {
+      "document_id": "p13",
+      "reason": "One former_supervisor relation matched; the remaining three annotated relations were absent from the accepted extraction."
+    }
+  ],
+  "limitations": [
+    "Four template documents remain incomplete.",
+    "Metrics cover only 14 manually completed documents and do not estimate whole-corpus accuracy.",
+    "Contradictions are not included in numeric scoring.",
+    "The fact F1 and relation recall remain low; no metric was inferred for unannotated documents."
+  ],
+  "verification": {
+    "pytest": "59 passed, offline",
+    "frontend_build": "npm.cmd --prefix frontend run build; TypeScript and Vite succeeded",
+    "offline_replay": "49 documents replayed; 0 model/API calls; 29 done, 20 partial, 0 failed"
+  }
+}

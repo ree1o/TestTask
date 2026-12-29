@@ -17,9 +17,9 @@
 | 11 | Полностью | Pydantic `Extraction`/`Assertion`, `backend/services.py` | `tests/test_import.py`, `tests/test_validation.py`; пустой результат отличается от битого ответа, частичные утверждения сохраняются с причинами ошибок. |
 | 12 | Полностью | `backend/services.py:process` | `tests/test_import.py`, `tests/test_ollama.py`; повтор done/partial документа пропускается. Конфликт содержимого при одинаковом ID возвращает ошибку. |
 | 13 | Частично | `backend/resolution.py`, startup re-resolution | `tests/test_resolution.py::test_order_and_replay`, `tests/test_evidence.py::test_incremental_api_reassesses_without_reextracting`; старые даты не становятся текущими только из-за порядка импорта. Идентификатор группы детерминирован, но может измениться при новых признаках/перестроении группы. |
-| 14 | Не выполнено | `evaluation/annotations.json`, `evaluation/README.md` | Подготовлен пустой шаблон на 18 документов. Эталон не заполнялся; требуются не менее 12 завершённых ручных разметок. |
-| 15 | Частично | `evaluation/score.py` | Сопоставляет SQLite с ручными метками и считает метрики/ошибки. Проверен пустой шаблон; результат на эталоне пока не проверен, потому что разметки нет. |
-| 16 | Не выполнено | Раздел результатов в README оставлен незаполненным | Нельзя анализировать 2–3 измеренные ошибки без ручной разметки и реальных метрик. |
+| 14 | Частично | `evaluation/annotations.json`, `evaluation/README.md` | Завершены и проверены 14 из 18 аннотаций; четыре ещё не размечены. Порог в 12 завершённых аннотаций достигнут, но выборка неполная. |
+| 15 | Частично | `evaluation/score.py`, `evaluation/results/final.json` | На 14 завершённых аннотациях рассчитаны strict и semantic fact metrics, связи, упоминания и ошибки идентификации. Противоречия не входят в численный скорер; 4 документа не включены. |
+| 16 | Частично | README, `evaluation/results/final.json` | Зафиксированы реальные ошибки p06/p07 (актуальность/нормализация), p15 (слияние разных типов в biography) и связи p13/p20/p25/p31. Fact F1 6,5%, relation recall 14,3%; низкое качество не позволяет считать систему готовой. |
 | 17 | Полностью | `frontend/src/main.tsx`, API `GET /persons?name=` | Проверено в Chrome на двух карточках целевого имени. |
 | 18 | Полностью | UI оценки `confirmed/probable/unverified/disputed`, причин и актуальности | Browser check, `tests/test_evidence.py`; статусы эвристические, не вероятности. |
 | 19 | Полностью | `FactRow`, `Source`, API профиля | Проверены скриншоты источников и цитат. Сайты из задания вымышлены. |
